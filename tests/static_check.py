@@ -47,10 +47,10 @@ checks = [
     ("movement: revelado por caracter con interruptor",
      "function scheduleReveal" in h and "function fadeTail" in h
      and "setMotion(" in h),   # ya no es segmentado: es un switch on/off
-    ("modo block: parrafo a parrafo con fade rapido",
-     "function renderBlock" in h and "function fadeNewBlocks" in h
+    ("modo block: parrafo a parrafo, tecleado muy rapido",
+     "function renderBlock" in h and "function typeBlocks" in h
      and 'MOTIONS = ["default", "smooth", "block"]' in h
-     and ".said .blockin{" in css),
+     and "TYPE_CPS" in h),
     ("la animacion de generacion es un picker de tres modos",
      'goPage("genanim")' in h and 'page === "genanim"' in h
      and 'T("genAnim")' in h),

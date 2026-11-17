@@ -738,8 +738,6 @@ html.hide-think .think-turn{display:none}
 /* movement: el texto se revela de izquierda a derecha (fade por caracter,
    la opacidad la pone el motor de revelado en JS sobre spans .rv) */
 .said .rv{will-change:opacity}
-@keyframes blockin{from{opacity:0; transform:translateY(7px)} to{opacity:1; transform:none}}
-.said .blockin{animation:blockin .42s cubic-bezier(.22,.61,.36,1)}
 .tool .dot{width:6px;height:6px;border-radius:50%;background:var(--amber);flex:none}
 .tool[data-s="done"] .dot{background:var(--mint)}
 .tool[data-s="error"] .dot{background:var(--coral)}
@@ -8381,7 +8379,7 @@ function setThinking(on){
 applyThinking();
 
 /* animacion del texto que genera: default (nada), smooth (fundido por
-   caracter) o block (parrafo a parrafo, fade rapido al completarse) */
+   caracter) o block (parrafo a parrafo, tecleado muy rapido al completarse) */
 const MOTIONS = ["default", "smooth", "block"];
 const ANIM_LABEL = {default:"Default", smooth:"Smooth", block:"Block"};
 let motion = (() => {
@@ -8523,7 +8521,10 @@ function fadeTail(root, pending){
 
 /* Modo "block": el texto no se muestra hasta que el parrafo esta completo
    (hasta el ultimo doble salto de linea; al terminar, todo). Cada bloque
-   nuevo entra con un fade rapido (.blockin); el parrafo en curso, oculto. */
+   nuevo se teclea muy rapido (TYPE_CPS, tope TYPE_MAX ms), uno tras otro;
+   el parrafo en curso, oculto. El reloj vive en el item (it._type), asi
+   sobrevive a que cada delta rehaga el DOM. */
+const TYPE_CPS = 1400, TYPE_MIN = 90, TYPE_MAX = 450;
 function renderBlock(el){
   const it = el.__item;
   if(!it) return;
@@ -8533,17 +8534,72 @@ function renderBlock(el){
   let body = el.querySelector("[data-body]");
   if(!body){ el.innerHTML = html(it); body = el.querySelector("[data-body]"); }
   if(!body) return;
-  const prev = it._blockCount || 0;
   body.innerHTML = commit ? md(visibleText(commit, true)) : "";
-  for(let k = prev; k < body.children.length; k++)
-    body.children[k].classList.add("blockin");
-  it._blockCount = body.children.length;
+  typeBlocks(el, it._blockCount || 0);
 }
-function fadeNewBlocks(el, from){
-  const body = el.querySelector("[data-body]");
-  if(!body) return;
-  for(let k = from || 0; k < body.children.length; k++)
-    body.children[k].classList.add("blockin");
+function fadeNewBlocks(el, from){ typeBlocks(el, from || 0); }
+// agenda los bloques nuevos (desde 'from') detras de los que aun teclean
+function typeBlocks(el, from){
+  const it = el.__item, body = el.querySelector("[data-body]");
+  if(!it || !body) return;
+  const q = it._type || (it._type = {});
+  let t = performance.now();
+  for(const k in q) t = Math.max(t, q[k][0] + q[k][1]);
+  for(let k = from; k < body.children.length; k++){
+    if(q[k]) continue;
+    const len = body.children[k].textContent.length;
+    const dur = Math.min(TYPE_MAX, Math.max(TYPE_MIN, len / TYPE_CPS * 1000));
+    q[k] = [t, dur]; t += dur;
+  }
+  it._blockCount = body.children.length;
+  if(!typeApply(el) || el._typing) return;
+  el._typing = true;
+  requestAnimationFrame(function step(){
+    const was = atBottom();
+    const more = typeApply(el);
+    keepDown(was);
+    if(more) requestAnimationFrame(step); else el._typing = false;
+  });
+}
+// pinta cada bloque agendado con los caracteres que le tocan ya; true = sigue
+function typeApply(el){
+  const it = el.__item, body = el.querySelector("[data-body]");
+  if(!it || !it._type || !body) return false;
+  const now = performance.now();
+  let more = false;
+  for(const k of Object.keys(it._type)){
+    const b = body.children[k];
+    const [t0, dur] = it._type[k];
+    const f = (now - t0) / dur;
+    if(f >= 1){
+      delete it._type[k];
+      if(b){ typeCut(b, Infinity); b.classList.remove("typing"); b.style.display = ""; }
+      continue;
+    }
+    more = true;
+    if(!b) continue;
+    b.classList.add("typing");
+    if(f < 0){ b.style.display = "none"; continue; }   // aun en cola
+    b.style.display = "";
+    if(b.__len == null) b.__len = b.textContent.length;   // DOM recien hecho: entero
+    typeCut(b, Math.floor(b.__len * f));
+  }
+  return more;
+}
+// deja visibles los n primeros caracteres del bloque (texto original en __full)
+function typeCut(b, n){
+  const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+  let x, total = 0;
+  while(x = w.nextNode()){
+    if(x.__full == null) x.__full = x.nodeValue;
+    const L = x.__full.length, k = Math.max(0, Math.min(L, n));
+    if(x.nodeValue.length !== k) x.nodeValue = x.__full.slice(0, k);
+    n -= L; total += L;
+  }
+  b.__len = total;
+  // vinetas y filas sin texto aun, fuera (si no, salen antes que su texto)
+  b.querySelectorAll("li,tr").forEach(e =>
+    e.style.display = (n === Infinity || e.textContent) ? "" : "none");
 }
 SYS.addEventListener("change", () => {
   if(themeMode() === "auto") applyTheme(themeFamily(), "auto");

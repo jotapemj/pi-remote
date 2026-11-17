@@ -869,7 +869,8 @@ of optional switches, each remembered per browser.
     parties.
   - **Generation animation**: how streamed text appears. *Default* shows it
     as it arrives, *smooth* fades it in left to right, and *block* keeps each
-    paragraph hidden until it is complete, then fades it in whole.
+    paragraph hidden until it is complete, then types it out in a flash (at
+    most about half a second per paragraph).
 
 <p align="center">
   <img src="docs/functions.png" width="300"
