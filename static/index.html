@@ -549,6 +549,13 @@ main{flex:1; overflow-y:auto; overflow-x:hidden; padding:16px var(--gut) 8px; po
 }
 .mact:hover{color:var(--ink); background:var(--raise)}
 .mact.done{color:var(--mint)}
+/* voz: el play pasa a parar mientras suena; respira mientras llega la 1a frase */
+.mact.play.on{color:var(--amber)}
+.mact.play.load .i{animation:ttsload 1.1s ease-in-out infinite}
+@keyframes ttsload{50%{opacity:.35}}
+.ttsbar{height:3px; margin:10px 2px 2px; border-radius:2px; background:var(--rule); overflow:hidden}
+.ttsbar > i{display:block; height:100%; width:0; background:var(--amber);
+  transition:width .35s ease}
 .mact .i{width:16px;height:16px}
 
 /* filas de la hoja de estadisticas */
@@ -2965,6 +2972,8 @@ const ICONS = {
   chip:"M15 9H9v6h6V9zm-2 4h-2v-2h2v2zm8-2V9h-2V7c0-1.1-.9-2-2-2h-2V3h-2v2h-2V3H9v2H7c-1.1 0-2 .9-2 2v2H3v2h2v2H3v2h2v2c0 1.1.9 2 2 2h2v2h2v-2h2v2h2v-2h2c1.1 0 2-.9 2-2v-2h2v-2h-2v-2h2zm-4 6H7V7h10v10z",
   pen:"M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z",
   check:"M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
+  play:"M10 8.64L15.27 12 10 15.36V8.64M8 5v14l11-7L8 5z",
+  stopsq:"M7 7h10v10H7z",
   lang:"M12.87 15.07l-2.54-2.51.03-.03c1.74-1.94 2.98-4.17 3.71-6.53H17V4h-7V2H8v2H1v1.99h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z",
   close:"M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
   // logos de los enlaces de paquetes: Simple Icons 13.21 (CC0-1.0)
@@ -3991,11 +4000,19 @@ function placeActions(){
   acts.innerHTML =
     `<button class="mact copy" aria-label="${esc(T("copy"))}"`
     + ` data-tip="${esc(T("copy"))}">${ico("copy")}</button>`
+    + (ttsOn && ttsReady() ? `<button class="mact play"`
+        + ` aria-label="${esc(T("ttsRead"))}" data-tip="${esc(T("ttsRead"))}">`
+        + ico("play") + `</button>` : "")
     + (it.stats ? `<button class="mact stats"`
         + ` aria-label="${esc(T("statsTitle"))}"`
         + ` data-tip="${esc(T("statsTitle"))}">${ico("stats")}</button>` : "")
     + tokLine(it.stats && it.stats.turn);
   last.appendChild(acts);
+  ttsPaint();
+  // modelo caliente antes de que se pulse: la 1a inferencia cuesta segundos
+  if(ttsOn && ttsReady() && tts.warmed !== it.id){
+    tts.warmed = it.id; send({type:"tts_warm"});
+  }
   placeSuggests(last);
   // al terminar, las sugerencias crecen el feed: si seguias el final, baja
   // al fondo absoluto para no dejarlas fuera de vista
@@ -4375,6 +4392,7 @@ feed.addEventListener("click", e=>{
   const turn = b.closest(".turn"), it = turn && turn.__item;
   if(b.classList.contains("stats")){ if(it && it.stats) statsSheet(it.stats);
     return; }
+  if(b.classList.contains("play")){ if(it) ttsPlay(it); return; }
   const text = it ? visibleText(it.text, it.streaming) : "";   // sin hints, como en pantalla
   copyText(text).then(ok=>{
     b.innerHTML = ico(ok ? "check" : "copy");
@@ -5859,6 +5877,7 @@ function connect(){
         if(bel) renderBlock(bel);        // no muestres el parrafo en curso
       }
       if(m.item.kind === "user"){
+        if(tts.id != null) ttsStop();   // turno nuevo: su play desaparece
         stopSending();
         // sin ack aun: la burbuja entra tenue+cursiva hasta que pi produce
         pendingUser = nodes.get(m.item.id) || null;
@@ -5993,6 +6012,7 @@ function applyState(m){
     maybeNotify();
   }
   placeActions();     // coloca (o quita) acciones y sugerencias del turno
+  ttsSync();
   paintChanges();
   paintBg();
   // fin de turno con la lista de cambios abierta: se pide de nuevo
@@ -6949,6 +6969,7 @@ const STR = {
       notifUnsupported:"This browser doesn't support notifications. On iOS, install the app to the home screen first.",
       movement:"Smooth generation",
       genAnim:"Generation animation",
+      voice:"Voice", ttsRead:"Read aloud", ttsKind:"Voice type", ttsFemale:"Female", ttsMale:"Male", ttsSpeed:"Speed", ttsDlT:"Download the voice", ttsDlB:"The Kokoro voice model (~360 MB) and the kokoro-onnx package are downloaded to this PC. The voice is generated on this PC.", download:"Download", ttsFail:"Could not read aloud", ttsInstFail:"Voice install failed", ttsStop:"Stop", ttsOnV:"On", ttsOffV:"Off",
       resources:"Resources", skills:"Skills", extensions:"Extensions",
       addSkill:"New skill", editSkill:"Edit skill",
       deleteSkillQ:"Permanently delete skill {name}?",
@@ -7110,6 +7131,7 @@ const STR = {
       notifUnsupported:"Este navegador no soporta notificaciones. En iOS, instala antes la app en la pantalla de inicio.",
       movement:"Generación suave",
       genAnim:"Animación de generación",
+      voice:"Voz", ttsRead:"Leer en voz alta", ttsKind:"Tipo de voz", ttsFemale:"Femenina", ttsMale:"Masculina", ttsSpeed:"Velocidad", ttsDlT:"Descargar la voz", ttsDlB:"Se descargarán en este PC el modelo de voz Kokoro (~360 MB) y el paquete kokoro-onnx. La voz se genera en este PC.", download:"Descargar", ttsFail:"No se pudo leer en voz alta", ttsInstFail:"No se pudo instalar la voz", ttsStop:"Parar", ttsOnV:"Activada", ttsOffV:"Desactivada",
       resources:"Recursos", skills:"Skills", extensions:"Extensiones",
       addSkill:"Nueva skill", editSkill:"Editar skill",
       deleteSkillQ:"¿Eliminar la skill {name} de forma permanente?",
@@ -7271,6 +7293,7 @@ const STR = {
       notifUnsupported:"Dieser Browser unterst\u00fctzt keine Benachrichtigungen. Auf iOS zuerst die App zum Startbildschirm hinzuf\u00fcgen.",
       movement:"Sanfte Generierung",
       genAnim:"Generierungsanimation",
+      voice:"Stimme", ttsRead:"Vorlesen", ttsKind:"Stimmtyp", ttsFemale:"Weiblich", ttsMale:"M\u00e4nnlich", ttsSpeed:"Geschwindigkeit", ttsDlT:"Stimme herunterladen", ttsDlB:"Das Stimmmodell Kokoro (~360 MB) und das Paket kokoro-onnx werden auf diesen PC geladen. Die Stimme wird auf diesem PC erzeugt.", download:"Herunterladen", ttsFail:"Vorlesen fehlgeschlagen", ttsInstFail:"Stimme konnte nicht installiert werden", ttsStop:"Stoppen", ttsOnV:"An", ttsOffV:"Aus",
       resources:"Ressourcen", skills:"Skills", extensions:"Erweiterungen",
       addSkill:"Neue Skill", editSkill:"Skill bearbeiten",
       deleteSkillQ:"Skill {name} dauerhaft l\u00f6schen?",
@@ -7432,6 +7455,7 @@ const STR = {
       notifUnsupported:"Ce navigateur ne g\u00e8re pas les notifications. Sur iOS, installe d'abord l'app sur l'\u00e9cran d'accueil.",
       movement:"Génération fluide",
       genAnim:"Animation de génération",
+      voice:"Voix", ttsRead:"Lire \u00e0 voix haute", ttsKind:"Type de voix", ttsFemale:"F\u00e9minine", ttsMale:"Masculine", ttsSpeed:"Vitesse", ttsDlT:"T\u00e9l\u00e9charger la voix", ttsDlB:"Le mod\u00e8le vocal Kokoro (~360 Mo) et le paquet kokoro-onnx sont t\u00e9l\u00e9charg\u00e9s sur ce PC. La voix est g\u00e9n\u00e9r\u00e9e sur ce PC.", download:"T\u00e9l\u00e9charger", ttsFail:"Lecture \u00e0 voix haute impossible", ttsInstFail:"Installation de la voix impossible", ttsStop:"Arr\u00eater", ttsOnV:"Activ\u00e9e", ttsOffV:"D\u00e9sactiv\u00e9e",
       resources:"Ressources", skills:"Skills", extensions:"Extensions",
       addSkill:"Nouvelle skill", editSkill:"Modifier la skill",
       deleteSkillQ:"Supprimer d\u00e9finitivement la skill {name} ?",
@@ -7592,6 +7616,7 @@ const STR = {
       notifUnsupported:"Este navegador n\u00e3o suporta notifica\u00e7\u00f5es. No iOS, instala primeiro a app no ecr\u00e3 inicial.",
       movement:"Geração suave",
       genAnim:"Animação de geração",
+      voice:"Voz", ttsRead:"Ler em voz alta", ttsKind:"Tipo de voz", ttsFemale:"Feminina", ttsMale:"Masculina", ttsSpeed:"Velocidade", ttsDlT:"Transferir a voz", ttsDlB:"O modelo de voz Kokoro (~360 MB) e o pacote kokoro-onnx s\u00e3o transferidos para este PC. A voz \u00e9 gerada neste PC.", download:"Transferir", ttsFail:"N\u00e3o foi poss\u00edvel ler em voz alta", ttsInstFail:"N\u00e3o foi poss\u00edvel instalar a voz", ttsStop:"Parar", ttsOnV:"Ativada", ttsOffV:"Desativada",
       resources:"Recursos", skills:"Skills", extensions:"Extensões",
       addSkill:"Nova skill", editSkill:"Editar skill",
       deleteSkillQ:"Eliminar a skill {name} de forma permanente?",
@@ -7747,6 +7772,7 @@ const STR = {
       notifUnsupported:"此浏览器不支持通知。在 iOS 上，请先将应用添加到主屏幕。",
       movement:"平滑生成",
       genAnim:"生成动画",
+      voice:"语音", ttsRead:"朗读", ttsKind:"语音类型", ttsFemale:"女声", ttsMale:"男声", ttsSpeed:"语速", ttsDlT:"下载语音", ttsDlB:"将在此电脑上下载 Kokoro 语音模型（约 360 MB）和 kokoro-onnx 包。语音在此电脑上生成。", download:"下载", ttsFail:"无法朗读", ttsInstFail:"语音安装失败", ttsStop:"停止", ttsOnV:"开", ttsOffV:"关",
       resources:"资源", skills:"技能", extensions:"扩展",
       addSkill:"新建技能", editSkill:"编辑技能",
       deleteSkillQ:"永久删除技能 {name}？",
@@ -8605,6 +8631,132 @@ SYS.addEventListener("change", () => {
   if(themeMode() === "auto") applyTheme(themeFamily(), "auto");
 });
 
+/* ---------- voz: lectura en alto ----------
+   El puente sintetiza (pi_tts, Kokoro en el PC) frase a frase; aqui dos
+   <audio> se turnan: suena una frase mientras la siguiente ya carga. Un
+   <audio> sigue sonando con la pantalla apagada y da controles de bloqueo.
+   Encendida, voz y velocidad son de cada aparato; el modelo, del PC. */
+const TTS_SPEEDS = [0.8, 1, 1.2, 1.5];
+const ttsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; }
+                           catch(e){ return d; } };
+const ttsPref = (k, v) => { try { localStorage.setItem(k, v); } catch(e){} };
+let ttsOn = ttsGet("pi.tts", "0") === "1";
+let ttsVoice = ttsGet("pi.ttsVoice", "female") === "male" ? "male" : "female";
+let ttsSpeed = (v => TTS_SPEEDS.includes(v) ? v : 1)(
+  parseFloat(ttsGet("pi.ttsSpeed", "1")));
+let ttsWant = false;         // pidio instalar: al acabar queda encendida
+const ttsReady = () => !!(state.tts && state.tts.ready);
+const ttsBusy = () => !!(state.tts && state.tts.phase
+  && state.tts.phase !== "done" && state.tts.phase !== "error");
+// una muestra de silencio: desbloquea los <audio> dentro del gesto (iOS)
+const SILENT_WAV = "data:audio/wav;base64,"
+  + "UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==";
+const tts = {id:null, n:0, gen:0, loading:false, warmed:null,
+             A:[new Audio(), new Audio()]};
+
+function ttsRow(cls, label, sel, run){
+  const b = document.createElement("button");
+  b.className = "pick mrow " + cls + (sel ? " sel" : "");
+  b.innerHTML = `<span class="chkslot">${ico("check")}</span>`
+    + `<span class="txt">` + mqSpan("span", label) + `</span>`;
+  b.onclick = () => {
+    if(b.classList.contains("sel")) return;
+    b.parentNode.querySelectorAll(".mrow." + cls)
+      .forEach(x => x.classList.remove("sel"));
+    b.classList.add("sel");
+    run();
+    if(tts.id != null) ttsStop();
+  };
+  return b;
+}
+// estado del modelo (state.tts): barra de descarga y fin de la instalacion
+function ttsSync(){
+  const s = state.tts || {}, busy = ttsBusy();
+  if(ttsWant && s.phase === "error"){
+    ttsWant = false;
+    note(T("ttsInstFail") + (s.error ? ": " + s.error : ""));
+  }
+  if(ttsWant && s.ready && !busy){
+    ttsWant = false; ttsOn = true; ttsPref("pi.tts", "1"); placeActions();
+  }
+  if(sheetPage !== "voice") return;
+  const bar = $("#sheetBody .ttsbar"), sw = $("#sheetBody .sw");
+  if(bar){
+    bar.hidden = !busy;
+    bar.firstChild.style.width = (s.total ? 100 * s.done / s.total : 0) + "%";
+  }
+  if(sw && !busy && !ttsWant)
+    sw.setAttribute("aria-checked", String(ttsOn && !!s.ready));
+}
+function ttsPaint(){
+  feed.querySelectorAll(".mact.play").forEach(b => {
+    const t = b.closest(".turn");
+    const on = tts.id != null && !!t && !!t.__item && t.__item.id === tts.id;
+    b.classList.toggle("on", on);
+    b.classList.toggle("load", on && tts.loading);
+    b.innerHTML = ico(on ? "stopsq" : "play");
+    const l = T(on ? "ttsStop" : "ttsRead");
+    b.setAttribute("aria-label", l); b.dataset.tip = l;
+  });
+}
+function ttsStop(){
+  tts.gen++; tts.id = null; tts.loading = false;
+  tts.A.forEach(a => {
+    a.onended = a.onerror = null;
+    try { a.pause(); } catch(e){}
+    delete a.dataset.i;
+    a.removeAttribute("src");
+  });
+  try { navigator.mediaSession.playbackState = "none"; } catch(e){}
+  ttsPaint();
+}
+async function ttsPlay(it){
+  const same = tts.id === it.id;
+  ttsStop();
+  if(same) return;                               // segundo toque: parar
+  const gen = tts.gen;
+  tts.A.forEach(a => { a.src = SILENT_WAV; a.play().catch(() => {}); });
+  tts.id = it.id; tts.loading = true; ttsPaint();
+  let r = null;
+  try {
+    const res = await fetch("/api/tts?token=" + encodeURIComponent(TOKEN), {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({text: visibleText(it.text, false),
+                            voice: ttsVoice, speed: ttsSpeed})});
+    r = await res.json();
+  } catch(e){}
+  if(gen !== tts.gen) return;
+  if(!r || !r.n){ ttsStop(); return note(T("ttsFail")); }
+  tts.n = r.n;
+  const fail = () => { if(gen === tts.gen){ ttsStop(); note(T("ttsFail")); } };
+  const load = i => {
+    const a = tts.A[i % 2];
+    a.onended = a.onerror = null;
+    a.src = `/api/tts/${r.key}/${i}?token=${encodeURIComponent(TOKEN)}`;
+    a.dataset.i = i; a.preload = "auto"; a.load();
+    return a;
+  };
+  const step = i => {
+    if(gen !== tts.gen) return;
+    if(i >= tts.n) return ttsStop();
+    const a = tts.A[i % 2].dataset.i === String(i) ? tts.A[i % 2] : load(i);
+    a.onended = () => step(i + 1);
+    a.onerror = fail;
+    a.play().then(() => {
+      if(gen === tts.gen && tts.loading){ tts.loading = false; ttsPaint(); }
+    }).catch(fail);
+    if(i + 1 < tts.n) load(i + 1);               // la siguiente, ya cargando
+  };
+  step(0);
+  if("mediaSession" in navigator) try {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: state.sessionName || "pi", artist: "pi remote"});
+    navigator.mediaSession.setActionHandler("pause", ttsStop);
+    navigator.mediaSession.setActionHandler("stop", ttsStop);
+    navigator.mediaSession.playbackState = "playing";
+  } catch(e){}
+}
+
 /* ---------- menu ---------- */
 /* Las que se sirven desde el propio puente. Una de pago no puede vivir
    en el repo, pero si el usuario la tiene instalada se usa. */
@@ -9453,6 +9605,10 @@ function paintSheet(page){
       val:"| " + ANIM_LABEL[motion], chevron:true,
       run:()=>goPage("genanim")}));
 
+    body.appendChild(pickBtn({label:T("voice"),
+      val:"| " + T(ttsOn && ttsReady() ? "ttsOnV" : "ttsOffV"), chevron:true,
+      run:()=>goPage("voice")}));
+
     const acard = document.createElement("div");
     acard.className = "fcard";
     acard.innerHTML = `<div class="frow"><div class="ftext">`
@@ -10212,6 +10368,44 @@ function paintSheet(page){
       };
       body.appendChild(b);
     });
+    return;
+  }
+  if(page === "voice"){
+    $("#sheetTitle").textContent = T("voice");
+    const card = document.createElement("div");
+    card.className = "fcard";
+    card.innerHTML = `<div class="frow"><div class="ftext">`
+      + `<div class="flbl">${esc(T("ttsRead"))}</div></div>`
+      + `<button class="sw" role="switch" aria-label="${esc(T("ttsRead"))}"`
+      + ` aria-checked="${ttsOn && ttsReady()}"><span class="knob"></span></button></div>`
+      + `<div class="ttsbar" hidden><i></i></div>`;
+    const sw = card.querySelector(".sw");
+    sw.onclick = () => {
+      if(ttsBusy()) return;                       // ya se esta descargando
+      if(sw.getAttribute("aria-checked") === "true"){
+        sw.setAttribute("aria-checked", "false");
+        ttsOn = false; ttsPref("pi.tts", "0");
+        ttsStop(); placeActions(); return;
+      }
+      if(ttsReady()){
+        sw.setAttribute("aria-checked", "true");
+        ttsOn = true; ttsPref("pi.tts", "1"); placeActions(); return;
+      }
+      openModal(T("ttsDlT"), "<p>" + esc(T("ttsDlB")) + "</p>", () => {
+        ttsWant = true; sw.setAttribute("aria-checked", "true");
+        send({type:"tts_install"});
+      }, {ok: T("download"), plain: true});
+    };
+    body.appendChild(card);
+    head("ttsKind");
+    [["female", "ttsFemale"], ["male", "ttsMale"]].forEach(([v, k]) =>
+      body.appendChild(ttsRow("tvoice", T(k), ttsVoice === v, () => {
+        ttsVoice = v; ttsPref("pi.ttsVoice", v); })));
+    head("ttsSpeed");
+    TTS_SPEEDS.forEach(x =>
+      body.appendChild(ttsRow("tspeed", x + "×", ttsSpeed === x, () => {
+        ttsSpeed = x; ttsPref("pi.ttsSpeed", String(x)); })));
+    ttsSync();
     return;
   }
   if(page === "genanim"){

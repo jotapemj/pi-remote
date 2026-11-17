@@ -10,6 +10,9 @@ state.json
 bridge.log
 bridge.log.1
 
+# modelo de voz (Kokoro, ~360 MB): se baja al activar la voz
+voice/
+
 # lo que deja el harness al correr
 tests/_*
 

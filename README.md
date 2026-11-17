@@ -120,6 +120,7 @@ the fonts, all served locally so the page never calls out to anyone.
 | `PI_SUGGEST_TIMEOUT` | `12` | seconds to wait on the model when asking for response suggestions (per call) |
 | `PI_SUGGEST_DEADLINE` | `45` | total seconds spent retrying until three valid suggestions arrive (at most 5 calls) |
 | `PI_PAIR_WAIT` | `120` | seconds a device scanned from *Connect device* waits for the PC to approve it |
+| `PI_TTS_DIR` | `voice/` | where the voice model is downloaded |
 | `PI_MODELS_JSON` | none | explicit path to `models.json`, overriding `PI_AGENT_DIR` |
 | `PI_WEB_HOST` | `0.0.0.0` | bind address |
 | `PI_WEB_PORT` | `8770` | port |
@@ -871,6 +872,17 @@ of optional switches, each remembered per browser.
     as it arrives, *smooth* fades it in left to right, and *block* keeps each
     paragraph hidden until it is complete, then types it out in a flash (at
     most about half a second per paragraph).
+  - **Voice**: a play button under the last reply reads it aloud with a
+    natural voice, female or male, at 0.8x to 1.5x. The voice runs on the
+    PC with [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), nothing
+    leaves your network. The repo ships none of it: switching it on asks
+    first, then installs the `kokoro-onnx` package into the bridge's Python
+    and downloads the model (~360 MB, checked against a fixed SHA-256) to
+    `voice/`. Code blocks, tables and links are skipped; long paths are read
+    as the file name. Spanish uses blended voices (an English voice for the
+    intonation, a Spanish one for the pronunciation); English uses the
+    English voice alone. About twice real time on a 2017 laptop CPU, so
+    playback starts after the first sentence and never waits.
 
 <p align="center">
   <img src="docs/functions.png" width="300"

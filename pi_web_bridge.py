@@ -50,6 +50,8 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+import pi_tts                       # voz opcional: no carga nada pesado
+
 PI_CMD = os.environ.get("PI_CMD") or shutil.which("pi") or "pi"
 RESUME = os.environ.get("PI_RESUME", "new")
 # antes se imponia "web" a cada sesion; ahora arrancan sin nombre y el cliente
@@ -251,6 +253,7 @@ def same_origin(request):
 CSP = ("default-src 'none'; script-src 'self' 'unsafe-inline'; "
        "style-src 'self' 'unsafe-inline'; font-src 'self'; "
        "img-src 'self' data:; connect-src 'self' blob:; "
+       "media-src 'self' data:; "
        "manifest-src 'self'; worker-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
@@ -3679,7 +3682,11 @@ class Bridge:
             # tareas en segundo plano: interruptor, si el pi vivo la cargo, y
             # las del proyecto abierto para el panel
             "bgTasks": read_bg_tasks(), "bgTasksLive": False, "bg": [],
+            # voz: si el modelo esta en disco y, instalando, fase y bytes
+            "tts": {"ready": pi_tts.ready(), "phase": None, "done": 0,
+                    "total": 0, "error": None},
         }
+        self.tts_inst = pi_tts.Installer(self.tts_report)
         self.autoname_done = False           # un solo intento por sesion
         self.lang = "en"                     # ultimo idioma del cliente
         self.last_user_text = ""             # ultimo prompt: ancla de idioma
@@ -4023,6 +4030,14 @@ class Bridge:
         `text` travels too, as the fallback for an unknown key."""
         return self.push({"kind": "note", "level": level, "key": key,
                           "args": args, "text": text})
+
+    def tts_report(self, st):
+        """Progreso del instalador de voz (desde su hilo)."""
+        self.state["tts"] = dict(self.state["tts"], **st,
+                                 ready=pi_tts.ready())
+        if st.get("phase") == "error":
+            print("tts install:", st.get("error"), file=sys.stderr)
+        self.push_state()
 
     def push_state(self):
         # sin baseUrl no hay a quien pedirle las sugerencias (el canal es
@@ -4877,6 +4892,17 @@ class Bridge:
             else:
                 data = dict(bg_view(j), lines=bg_tail(jid, 300))
             self.emit({"type": "rpc", "command": t, "data": data})
+            return
+
+        if t == "tts_install":
+            if not pi_tts.ready():
+                self.tts_inst.start()
+            else:
+                self.tts_report({"phase": "done"})
+            return
+
+        if t == "tts_warm":            # al acabar una respuesta: play al momento
+            pi_tts.warm()
             return
 
         if t == "bg_stop":
@@ -6054,6 +6080,36 @@ async def project_file(path: str = Query(""), token: str = Query("")):
         "Cache-Control": "no-store",
         "Content-Security-Policy": "default-src 'none'",
         "X-Content-Type-Options": "nosniff"})
+
+
+@app.post("/api/tts")
+async def tts_start(request: Request, token: str = Query("")):
+    """Trocea una respuesta y arranca la sintesis frase a frase; el cliente
+    pide luego cada frase. Solo con token: suena en este PC y gasta CPU."""
+    if not good_token(token) or READ_ONLY:
+        return JSONResponse({"error": "bad token"}, status_code=403)
+    if not pi_tts.ready():
+        return JSONResponse({"error": "not installed"}, status_code=409)
+    try:
+        body = await request.json()
+        text = str(body.get("text") or "")[:20000]
+        speed = float(body.get("speed") or 1)
+    except (ValueError, TypeError, AttributeError):
+        return JSONResponse({"error": "bad request"}, status_code=400)
+    key, n = await asyncio.to_thread(pi_tts.start, text,
+                                     str(body.get("voice") or ""), speed)
+    return {"key": key, "n": n}
+
+
+@app.get("/api/tts/{key}/{i}")
+async def tts_part(key: str, i: int, token: str = Query("")):
+    if not good_token(token) or READ_ONLY:
+        return JSONResponse({"error": "bad token"}, status_code=403)
+    wav = await asyncio.to_thread(pi_tts.part, key, i)
+    if not wav:
+        return Response(status_code=404)
+    return Response(wav, media_type="audio/wav",
+                    headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/trash")
