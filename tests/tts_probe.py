@@ -59,8 +59,16 @@ def text_checks():
     print("  texto: %s %r" % (lang, said))
     en, _ = pi_tts.speech_parts("The bridge is running and the model is "
                                 "loaded in this PC.")
+    mix = pi_tts.mixed_phonemes(lambda t, l: "<%s:%s>" % (l[:2], t),
+                                "OK, el permission gate de pi-guardrails lee y coordina.")
+    print("  mezcla: %s" % mix)
     return [
         ("texto: espanol detectado", lang == "es"),
+        ("ingles dentro del espanol: OK y gate con fonemas ingleses",
+         "<en:OK,>" in mix and "<en:permission gate>" in mix
+         and "<en:guardrails>" in mix),
+        ("y el espanol sigue en espanol (lee, coordina)",
+         "<es:lee y coordina.>" in mix),
         ("texto: ruta larga -> solo el fichero", "main.py" in said
          and "Users" not in said),
         ("texto: sin enlace, sin tabla, sin codigo", "x.org" not in said
@@ -86,7 +94,21 @@ async def main():
             js = p.js
             await p.go()
             await asyncio.sleep(0.6)
-            await js("state.running=false;" + send(
+            # un turno entero: lo dicho antes del comando, el comando, el
+            # razonamiento, una nota de tarea en segundo plano y lo ultimo
+            turn = [{"id": 890, "kind": "user", "text": "Pregunta vieja"},
+                    {"id": 891, "kind": "assistant", "text": "Turno viejo.",
+                     "streaming": False},
+                    {"id": 895, "kind": "user", "text": "Pregunta"},
+                    {"id": 896, "kind": "assistant", "streaming": False,
+                     "text": "Dicho antes del comando."},
+                    {"id": 897, "kind": "tool", "name": "bash", "status": "done",
+                     "args": {"command": "ls secreto_tool"}, "output": "x"},
+                    {"id": 898, "kind": "thinking", "text": "pensar secreto",
+                     "streaming": False},
+                    {"id": 899, "kind": "note", "text": "nota secreta"}]
+            await js("state.running=false;" + ";".join(
+                send({"type": "item", "item": x}) for x in turn) + ";" + send(
                 {"type": "item", "item": {"id": 900, "kind": "assistant",
                  "text": ANSWER, "streaming": False}}) + ";placeActions()")
             await asyncio.sleep(0.2)
@@ -157,7 +179,10 @@ async def main():
             # play al pie de la respuesta: suena frase a frase y vuelve
             await js("$('#sheet').classList.remove('open'); placeActions()")
             await asyncio.sleep(0.3)
-            await js("window.__plays = [];"
+            await js("window.__said = null; const _f = window.fetch;"
+                     "window.fetch = (u, o) => { if(String(u).startsWith('/api/tts?'))"
+                     " __said = JSON.parse(o.body).text; return _f(u, o); };"
+                     "window.__plays = [];"
                      "const _p = HTMLMediaElement.prototype.play;"
                      "HTMLMediaElement.prototype.play = function(){"
                      " if(this.src.includes('/api/tts/')) __plays.push(this.src);"
@@ -165,6 +190,8 @@ async def main():
             n1 = await js("document.querySelectorAll('.mact.play').length")
             await tap(p, ".mact.play")
             await asyncio.sleep(0.8)
+            said = await js("__said")
+            print("  leido: %r" % said)
             mid = await js("({on: document.querySelector('.mact.play')"
                            ".classList.contains('on'), plays: __plays.length,"
                            " n: tts.n})")
@@ -179,6 +206,12 @@ async def main():
             print("  play: mid=%s end=%s" % (mid, end))
             checks += [
                 ("encendida y lista: play en la respuesta", n1 == 1),
+                ("lee el turno entero (lo de antes del comando y lo ultimo)",
+                 "Dicho antes del comando." in (said or "")
+                 and "Otro parrafo final." in (said or "")),
+                ("sin comandos, razonamiento, notas ni turnos viejos",
+                 not any(w in (said or "") for w in
+                         ("secreto", "Turno viejo", "Pregunta"))),
                 ("al pulsar: suena y el boton pasa a parar",
                  mid["on"] and mid["plays"] >= 1),
                 ("se leen todas las frases, en orden y sin repetir",

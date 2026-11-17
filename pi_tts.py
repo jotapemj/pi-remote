@@ -305,6 +305,60 @@ def _wav(samples, rate=RATE):
     return buf.getvalue()
 
 
+# Ingles metido en una respuesta en espanol: con fonemas espanoles "gate"
+# sale "gate" y "OK" sale "ok". Estas palabras (y las que tienen grafias
+# que el espanol no usa) se fonetizan en ingles; las demas, en espanol.
+EN_WORDS = set("""
+ok okay gate commit commits push pull merge branch branches release releases
+tag tags deploy build builds bug bugs debug log logs prompt prompts token
+tokens script scripts software hardware firmware framework frontend backend
+feature features issue issues checkout stash rebase reset fork forks thread
+threads bridge remote server servers cloud chat stream streaming update
+updates upgrade download downloads upload driver drivers layout link links
+play stop toggle slider timeout delay buffer cache hash string strings array
+input output default settings setting plugin plugins widget display touch
+click scroll password user users username email online offline browser
+folder path tool tools agent agents model models reasoning thinking steering
+abort restart worktree worktrees readme workflow pipeline benchmark test
+tests testing probe probes harness snapshot patch item items state setup
+install installer package packages shell bash keyboard mouse laptop
+smartphone notebook desktop screenshot screen fade smooth block card cards
+sheet header footer button badge spinner loader dashboard feedback frame
+frames width height key keys hook hooks guardrails permission permissions
+approval allow deny session sessions provider providers store queue
+follow up loop job jobs worker workers runner checkpoint context gateway
+select config access
+""".split())
+EN_SHAPE = re.compile(r"w|sh|th|ck|ing$", re.I)   # "ee"/"oo": lee, cree, coordinar
+WORD_RE = re.compile(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ']+")
+
+
+def is_english(word):
+    w = word.lower()
+    if re.search(r"[áéíóúüñ]", w):
+        return False
+    return w in EN_WORDS or (len(w) > 2 and bool(EN_SHAPE.search(w)))
+
+
+def mixed_phonemes(phonemize, text):
+    """Fonemas de una frase espanola con las palabras inglesas en ingles.
+    Las palabras seguidas de un mismo idioma van juntas: asi conservan la
+    prosodia del tramo ("permission gate")."""
+    runs = []                                    # [[lang, texto]]
+    text = re.sub(r"(?<=\w)[-_](?=\w)", " ", text)   # pi-guardrails: dos
+    for tok in text.split(" "):
+        m = WORD_RE.search(tok)
+        lang = "en-us" if m and is_english(m.group()) else "es"
+        if not m and runs:
+            lang = runs[-1][0]                   # numeros y signos: siguen
+        if runs and runs[-1][0] == lang:
+            runs[-1][1] += " " + tok
+        else:
+            runs.append([lang, tok])
+    return " ".join(phonemize(t, lang).strip() for lang, t in runs
+                    if t.strip())
+
+
 def synth(text, voice, lang, speed, para_end):
     pause = PAUSE_P if para_end else PAUSE_S
     if FAKE:                                     # tono corto, sin modelo
@@ -316,8 +370,13 @@ def synth(text, voice, lang, speed, para_end):
     k = _model()
     mix = VOICES.get(voice, VOICES["female"])[lang]
     style = sum(k.get_voice_style(n) * w for n, w in mix)
-    a, rate = k.create(text, voice=style, speed=SPEED_BASE * speed,
-                       lang="es" if lang == "es" else "en-us")
+    if lang == "es":                 # las palabras inglesas, con fonemas ingleses
+        a, rate = k.create(mixed_phonemes(k.tokenizer.phonemize, text),
+                           voice=style, speed=SPEED_BASE * speed,
+                           lang="es", is_phonemes=True)
+    else:
+        a, rate = k.create(text, voice=style, speed=SPEED_BASE * speed,
+                           lang="en-us")
     peak = float(np.abs(a).max()) or 1.0
     a = np.concatenate([a / peak * .9, np.zeros(int(rate * pause))])
     return _wav((a * 32767).astype("<i2").tobytes(), rate)

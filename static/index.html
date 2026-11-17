@@ -8710,6 +8710,21 @@ function ttsStop(){
   try { navigator.mediaSession.playbackState = "none"; } catch(e){}
   ttsPaint();
 }
+/* Todo lo que el agente dijo en su turno, no solo el ultimo trozo: el texto
+   entre comandos y lo que llega despues por las tareas en segundo plano (no
+   hay mensaje del usuario entre medias). Sin razonamiento, comandos ni notas. */
+function turnSaid(it){
+  const all = [...feed.querySelectorAll(".turn")].map(t => t.__item)
+    .filter(Boolean);
+  const end = all.indexOf(it);
+  if(end < 0) return visibleText(it.text, false);
+  let i = end;
+  while(i > 0 && all[i - 1].kind !== "user") i--;
+  return all.slice(i, end + 1)
+    .filter(x => x.kind === "assistant" && !x.streaming)
+    .map(x => visibleText(x.text || "", false).trim())
+    .filter(Boolean).join("\n\n");
+}
 async function ttsPlay(it){
   const same = tts.id === it.id;
   ttsStop();
@@ -8721,7 +8736,7 @@ async function ttsPlay(it){
   try {
     const res = await fetch("/api/tts?token=" + encodeURIComponent(TOKEN), {
       method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({text: visibleText(it.text, false),
+      body: JSON.stringify({text: turnSaid(it),
                             voice: ttsVoice, speed: ttsSpeed})});
     r = await res.json();
   } catch(e){}
