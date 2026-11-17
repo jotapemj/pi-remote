@@ -30,7 +30,7 @@ MEASURE = """(async () => {
 })()""" % MSG
 
 
-# interlineado aireado: se mide el pixel pintado, no la regla CSS
+# interlineado 1.5 (como Claude Android): se mide el pixel pintado, no la regla CSS
 LEAD = """(async () => {
   feed.innerHTML = ''; nodes.clear();
   render({id: 2, kind: 'assistant', streaming: false,
@@ -56,9 +56,9 @@ async def main():
             ld = await p.js(LEAD)
             print("  interlineado: %s" % ld)
             checks += [
-                ("interlineado aireado (~1.7)", 1.6 <= ld["ratio"] <= 1.8),
-                ("un em entre parrafos", ld["pgap"] >= ld["fs"] * .9),
-                ("aire entre puntos de lista", ld["ligap"] >= ld["fs"] * .3),
+                ("interlineado legible (~1.5)", 1.4 <= ld["ratio"] <= 1.6),
+                ("hueco entre parrafos (~0.6em)", .5 <= ld["pgap"] / ld["fs"] <= .8),
+                ("aire entre puntos de lista", ld["ligap"] >= ld["fs"] * .2),
             ]
             for fid in ("sans", "inter", "system", "serif", "mono"):
                 await p.js("setFont('%s')" % fid)
