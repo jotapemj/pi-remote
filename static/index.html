@@ -5657,7 +5657,8 @@ let sessLoading = false;   // cambiando de sesion: el titulo va en skeleton
 let titleGrace = null;     // espera de gracia por el nombre antes de rendirse
 const PREFILL_MS = 1500;
 function prefilling(){
-  return state.running && !state.waiting && !produced
+  // con una herramienta en marcha (un subagente, minutos) el modelo no ingiere
+  return state.running && !state.waiting && !state.tool && !produced
       && (coldNext                       // certero: sesion fria o compactacion
           || (turnStart > 0 && Date.now() - turnStart > PREFILL_MS));  // heuristico
 }
@@ -5852,7 +5853,15 @@ function connect(){
       // tarjeta no salia nunca cuando de verdad no hay proyecto
       const goEnd = firstSnap || wasDown;
       firstSnap = false;
-      m.items.forEach(render); state = m.state; paint();
+      m.items.forEach(render); state = m.state;
+      // reconectar a mitad de turno: si ya hubo salida tras el ultimo
+      // mensaje propio, no hay prefill (sin esto quedaba "prefilling…")
+      if(state.running){
+        const its = m.items, u = its.map(x => x.kind).lastIndexOf("user");
+        if(its.slice(u + 1).some(x => x.kind === "assistant"
+             || x.kind === "tool" || x.kind === "thinking")) noteProduced();
+      }
+      paint();
       if(sessLoading && !state.loading) resolveTitle();
       groupToolRun(!!state.running);   // a mitad de turno, el tramo en vivo
       placeActions();

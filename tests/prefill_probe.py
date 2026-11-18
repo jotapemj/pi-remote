@@ -112,6 +112,33 @@ async def main():
             checks.append(("la etiqueta no se traduce",
                            f == "prefilling\u2026"))
 
+            # --- G) herramienta larga (subagente): el modelo no ingiere
+            await js("setLang('en'); produced=false; coldNext=false;"
+                     " turnStart=Date.now()-5000")
+            s = st(True); s["tool"] = "subagent"
+            await send({"type": "state", "state": s})
+            await asyncio.sleep(0.3)
+            g = await readout()
+            print("  G tool en marcha: rword=%r prefill=%s pred=%s" % tuple(g))
+            checks.append(("con una herramienta en marcha no hay prefill",
+                           g[0] != WORD and g[1] is False and g[2] is False))
+
+            # --- H) reconectar a mitad de turno con salida ya hecha
+            await js("produced=false; coldNext=false;"
+                     " turnStart=Date.now()-5000")
+            await send({"type": "snapshot", "cwd": "C:/x", "state": st(True),
+                        "items": [
+                {"id": 1, "kind": "user", "text": "lanza un agente"},
+                {"id": 2, "kind": "assistant", "text": "Lanzo un scout.",
+                 "streaming": False},
+                {"id": 3, "kind": "tool", "name": "subagent", "args": {},
+                 "status": "done"}]})
+            await asyncio.sleep(0.3)
+            h = await readout()
+            print("  H snapshot: rword=%r prefill=%s pred=%s" % tuple(h))
+            checks.append(("reconectar tras salida no muestra prefill",
+                           h[0] != WORD and h[2] is False))
+
             checks.append(("sin errores de consola", not p.problems))
     return checks
 
