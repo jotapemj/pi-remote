@@ -1237,9 +1237,10 @@ html.hide-think .think-turn{display:none}
   position:absolute; top:0; bottom:0; width:2px; margin-left:-1px;
   background:var(--ink); opacity:.45; display:none; pointer-events:none;
 }
-/* subagente: segunda lectura sobre la principal mientras el hijo trabaja.
-   Izquierda: quien (ambar), paso, su ultima herramienta y segundos;
-   derecha: SU contexto sobre la ventana del modelo */
+/* subagente: segunda lectura bajo la principal mientras el hijo trabaja.
+   Izquierda: quien (ambar), paso y segundos; derecha: SU contexto sobre
+   la ventana del modelo. Sin comandos ni rutas (JP: UI limpia; eso esta
+   en el chat) */
 .subrow[hidden]{display:none}
 .subrow{display:flex; align-items:center; justify-content:space-between;
   gap:10px; margin:0 0 7px; font:500 12px/1 var(--mono)}
@@ -1253,11 +1254,9 @@ html.hide-think .think-turn{display:none}
 .subname::before{content:"\21B3  "; color:var(--faint)}
 .substep{color:var(--dim); white-space:nowrap; flex:none;
   font-variant-numeric:tabular-nums}
-.substep:empty, .subtool:empty{display:none}
-.subtool{color:var(--faint); white-space:nowrap; overflow:hidden;
-  text-overflow:ellipsis; min-width:0; flex:0 1 auto}
-/* la izquierda cede (la herramienta se recorta); la barra copia el ancho
-   de la principal (paintSub) para que las dos caigan alineadas */
+.substep:empty{display:none}
+/* la izquierda cede; la barra copia el ancho de la principal (paintSub)
+   para que las dos caigan alineadas */
 .subrow .rstat{flex:1 1 auto; max-width:none; min-width:0}
 .subrow .ctx{height:18px; border-radius:9px; flex:none; min-width:0}
 .subrow .ctx i{border-radius:9px}
@@ -2836,13 +2835,13 @@ body,.plate,.readout,footer,.tool,.ask,.pick{
 <footer>
   <button class="godown" id="godown" aria-label="down"></button>
   <div class="bgstrip" id="bgStrip" hidden></div>
-  <div class="subrow" id="subrow" hidden>
-    <span class="rstat"><span class="subname" id="subname"></span><span class="substep" id="substep"></span><span class="subtool" id="subtool"></span><span class="rsecs" id="subsecs"></span></span>
-    <div class="ctx" id="subctx"><i></i><span></span></div>
-  </div>
   <div class="readout" id="readout" hidden>
     <span class="rstat"><span class="rword" id="rword"></span><span class="rsecs" id="rsecs"></span><span class="rtps" id="rtps"></span></span>
     <div class="ctx" id="bar"><i></i><span></span></div>
+  </div>
+  <div class="subrow" id="subrow" hidden>
+    <span class="rstat"><span class="subname" id="subname"></span><span class="substep" id="substep"></span><span class="rsecs" id="subsecs"></span></span>
+    <div class="ctx" id="subctx"><i></i><span></span></div>
   </div>
   <div class="palette" id="palette">
     <div class="grab"></div>
@@ -5734,8 +5733,8 @@ function paintStatus(){
   showWord(true);             // sigue el cambio prefill <-> palabra rotatoria
   paintSub();
 }
-/* barra del subagente: la pone el puente en state.sub mientras la
-   herramienta `subagent` corre; el compositor crece una fila */
+/* barra del subagente, bajo la general: la pone el puente en state.sub
+   mientras la herramienta `subagent` corre; el compositor crece una fila */
 function paintSub(){
   const s = state.running && !state.waiting ? state.sub : null;
   const row = $("#subrow");
@@ -5752,8 +5751,6 @@ function paintSub(){
   $("#substep").textContent = s.total > 1
     ? (s.mode === "chain" ? Math.min(s.done + 1, s.total) : s.done)
       + "/" + s.total : "";
-  $("#subtool").textContent = s.tool
-    ? s.tool + (s.gist ? " " + s.gist.replace(/\s+/g, " ") : "") : "";
   $("#subsecs").textContent = s.t0
     ? Math.max(0, Math.round(Date.now() / 1000 - s.t0)) + "s" : "";
   const w = (state.context || {}).window, bar = $("#subctx");

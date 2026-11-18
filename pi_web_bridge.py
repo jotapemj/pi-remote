@@ -1155,8 +1155,8 @@ def tool_gist(args):
 
 def sub_summary(args, details=None):
     """Resumen de la herramienta `subagent` para su barra: plan de agentes,
-    el que corre, sus vueltas, su contexto y su ultima herramienta. Los
-    mensajes del hijo no viajan (pueden ser megas)."""
+    el que corre, sus vueltas y su contexto. Los mensajes del hijo no
+    viajan (pueden ser megas) ni sus comandos (la barra solo da el nombre)."""
     a = args_dict(args)
     if isinstance(a.get("chain"), list) and a["chain"]:
         mode, plan = "chain", a["chain"]
@@ -1178,22 +1178,12 @@ def sub_summary(args, details=None):
     else:
         cur = res[0] if res else {}
         done = 0
-    tool = gist = None
-    for m in reversed(cur.get("messages") or []):
-        if not isinstance(m, dict) or m.get("role") != "assistant":
-            continue
-        calls = [p for p in m.get("content") or []
-                 if isinstance(p, dict) and p.get("type") == "toolCall"]
-        if calls:
-            tool = calls[-1].get("name")
-            gist = tool_gist(calls[-1].get("arguments"))[:120]
-            break
     u = cur.get("usage") or {}
     return {"mode": mode, "agents": names, "total": len(names), "done": done,
             "name": cur.get("agent") or (names[min(done, len(names) - 1)]
                                          if names else "?"),
             "turns": u.get("turns") or 0, "ctx": u.get("contextTokens") or 0,
-            "tool": tool, "gist": gist, "model": cur.get("model")}
+            "model": cur.get("model")}
 
 
 def text_of(content):

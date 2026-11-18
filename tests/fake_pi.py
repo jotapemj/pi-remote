@@ -308,7 +308,9 @@ def turn(text, nimg=0):
              "toolName": "subagent", "args": args})
         hold = 1.2 if "slow" in text else 0.6
         for details in (
-                [res("scout", 40000, 1, ("grep", {"pattern": "dolphin"}))],
+                [res("scout", 40000, 1, ("bash", {"command":
+                    "grep -rn 'EFB copy' Source/Core/VideoCommon/"
+                    " --include=*.cpp | head -40  # dolphin"}))],
                 [res("scout", 52000, 2, ("read", {"path": "gx/tev.cpp"}), 0),
                  res("planner", 9000, 1)]):
             time.sleep(hold)

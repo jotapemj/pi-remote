@@ -1,7 +1,7 @@
 """Barra del subagente: mientras corre la herramienta `subagent` (extension
-de ejemplo de pi), el compositor crece una fila sobre la lectura principal.
-Izquierda: agente que corre (ambar), paso de la cadena, su ultima
-herramienta y segundos; derecha: su contexto sobre la ventana del modelo.
+de ejemplo de pi), el compositor crece una fila sobre la lectura general.
+Debajo de la general. Izquierda: agente que corre (ambar), paso de la
+cadena y segundos, sin comandos (JP: UI limpia, eso esta en el chat); derecha: su contexto sobre la ventana del modelo.
 Se va al terminar la herramienta. Contra fake_pi (`subagentrun slow`:
 cadena scout -> planner con dos actualizaciones parciales).
 """
@@ -24,9 +24,9 @@ async def until(p, expr, timeout=10.0, step=0.1):
 
 ROW = ("(() => { const r = $('#subrow'), b = r.getBoundingClientRect(),"
        " ro = $('#readout').getBoundingClientRect();"
-       " return {hidden: r.hidden, h: b.height, above: b.bottom <= ro.top + 1,"
+       " return {hidden: r.hidden, h: b.height, below: b.top >= ro.bottom - 1,"
        " name: $('#subname').textContent, step: $('#substep').textContent,"
-       " tool: $('#subtool').textContent, secs: $('#subsecs').textContent,"
+       " text: r.textContent, secs: $('#subsecs').textContent,"
        " ctx: $('#subctx span').textContent,"
        " color: getComputedStyle($('#subname')).color,"
        " amber: getComputedStyle(document.documentElement)"
@@ -63,7 +63,7 @@ async def main():
             checks += [
                 ("al lanzar el subagente aparece su barra",
                  a["hidden"] is False and a["h"] > 10),
-                ("va encima de la lectura principal", a["above"]),
+                ("va debajo de la lectura general", a["below"]),
                 ("el compositor crece una fila", foot1 > foot0 + 10),
                 ("a la izquierda el nombre del agente, en ambar",
                  a["name"] == "scout" and a["color"] == rgb(a["amber"])),
@@ -72,12 +72,13 @@ async def main():
             ]
 
             # primera actualizacion: herramienta y contexto del hijo
-            await until(p, "$('#subtool').textContent.includes('grep')", 6)
+            await until(p, "$('#subctx span').textContent.includes('40k')", 6)
             b = await js(ROW)
             print("  update 1:", b)
             checks += [
-                ("muestra la ultima herramienta del hijo",
-                 b["tool"].startswith("grep") and "dolphin" in b["tool"]),
+                ("sin comandos ni herramientas en la barra (UI limpia)",
+                 "grep" not in b["text"] and "dolphin" not in b["text"]
+                 and b["h"] < 26),
                 ("su contexto sobre la ventana",
                  b["ctx"].endswith("40k/" + b["win"]) and b["fill"] > 10),
                 ("cuenta segundos", b["secs"].endswith("s")),
