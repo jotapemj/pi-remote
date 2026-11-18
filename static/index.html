@@ -1237,6 +1237,31 @@ html.hide-think .think-turn{display:none}
   position:absolute; top:0; bottom:0; width:2px; margin-left:-1px;
   background:var(--ink); opacity:.45; display:none; pointer-events:none;
 }
+/* subagente: segunda lectura sobre la principal mientras el hijo trabaja.
+   Izquierda: quien (ambar), paso, su ultima herramienta y segundos;
+   derecha: SU contexto sobre la ventana del modelo */
+.subrow[hidden]{display:none}
+.subrow{display:flex; align-items:center; justify-content:space-between;
+  gap:10px; margin:0 0 7px; font:500 12px/1 var(--mono)}
+.subrow.show{animation:subIn .45s cubic-bezier(.32,.72,0,1); overflow:hidden}
+@keyframes subIn{
+  from{max-height:0; margin-bottom:0; opacity:0}
+  to{max-height:32px; margin-bottom:7px; opacity:1}
+}
+.subname{font:500 13px/1 var(--mono); color:var(--amber); white-space:nowrap;
+  flex:none; letter-spacing:.02em}
+.subname::before{content:"\21B3  "; color:var(--faint)}
+.substep{color:var(--dim); white-space:nowrap; flex:none;
+  font-variant-numeric:tabular-nums}
+.substep:empty, .subtool:empty{display:none}
+.subtool{color:var(--faint); white-space:nowrap; overflow:hidden;
+  text-overflow:ellipsis; min-width:0; flex:0 1 auto}
+/* la izquierda cede (la herramienta se recorta); la barra copia el ancho
+   de la principal (paintSub) para que las dos caigan alineadas */
+.subrow .rstat{flex:1 1 auto; max-width:none; min-width:0}
+.subrow .ctx{height:18px; border-radius:9px; flex:none; min-width:0}
+.subrow .ctx i{border-radius:9px}
+.subrow .ctx span{font-size:10.5px; line-height:16px}
 .readout .sec{color:var(--faint);font-variant-numeric:tabular-nums}
 .readout .sec{flex:none}
 
@@ -2811,6 +2836,10 @@ body,.plate,.readout,footer,.tool,.ask,.pick{
 <footer>
   <button class="godown" id="godown" aria-label="down"></button>
   <div class="bgstrip" id="bgStrip" hidden></div>
+  <div class="subrow" id="subrow" hidden>
+    <span class="rstat"><span class="subname" id="subname"></span><span class="substep" id="substep"></span><span class="subtool" id="subtool"></span><span class="rsecs" id="subsecs"></span></span>
+    <div class="ctx" id="subctx"><i></i><span></span></div>
+  </div>
   <div class="readout" id="readout" hidden>
     <span class="rstat"><span class="rword" id="rword"></span><span class="rsecs" id="rsecs"></span><span class="rtps" id="rtps"></span></span>
     <div class="ctx" id="bar"><i></i><span></span></div>
@@ -4650,6 +4679,7 @@ function paint(){
     requestAnimationFrame(()=> jumpTo(main.scrollHeight));
   }
   if(!(busy || barShown)) $("#readout").classList.remove("show");
+  paintSub();
   $("#send").classList.toggle("halting", busy);
   // el aro del resumen lo manda el puente: vive desde el abort hasta que
   // llega el resumen, cruzando el hueco en que el agente no esta ocupado
@@ -5702,6 +5732,40 @@ function paintStatus(){
   $("#readout").classList.toggle("thinking", thinking() || pre);
   $("#readout").classList.toggle("prefill", pre);
   showWord(true);             // sigue el cambio prefill <-> palabra rotatoria
+  paintSub();
+}
+/* barra del subagente: la pone el puente en state.sub mientras la
+   herramienta `subagent` corre; el compositor crece una fila */
+function paintSub(){
+  const s = state.running && !state.waiting ? state.sub : null;
+  const row = $("#subrow");
+  if(!row) return;
+  if(!s){ row.hidden = true; row.classList.remove("show"); return; }
+  if(row.hidden){
+    const down = atBottom();
+    row.hidden = false;
+    row.classList.remove("show"); void row.offsetWidth; row.classList.add("show");
+    if(down) requestAnimationFrame(()=> jumpTo(main.scrollHeight));
+  }
+  $("#subname").textContent = s.name
+    + (s.mode === "parallel" && s.total > 1 ? " ×" + s.total : "");
+  $("#substep").textContent = s.total > 1
+    ? (s.mode === "chain" ? Math.min(s.done + 1, s.total) : s.done)
+      + "/" + s.total : "";
+  $("#subtool").textContent = s.tool
+    ? s.tool + (s.gist ? " " + s.gist.replace(/\s+/g, " ") : "") : "";
+  $("#subsecs").textContent = s.t0
+    ? Math.max(0, Math.round(Date.now() / 1000 - s.t0)) + "s" : "";
+  const w = (state.context || {}).window, bar = $("#subctx");
+  const mw = $("#bar").getBoundingClientRect().width;
+  bar.style.width = mw > 0 ? mw + "px" : "";
+  const p = w && s.ctx ? Math.min(100, s.ctx / w * 100) : 0;
+  bar.firstElementChild.style.width = p + "%";
+  bar.classList.toggle("hot", p > 60 && p <= 85);
+  bar.classList.toggle("max", p > 85);
+  bar.lastElementChild.textContent = !w ? (s.ctx ? kilo(s.ctx) : "")
+    : s.ctx ? Math.round(p) + "%  |  " + kilo(s.ctx) + "/" + kilo(w)
+    : "- %  |  -/" + kilo(w);
 }
 let statsAsked = 0;
 function secs(){

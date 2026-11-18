@@ -432,6 +432,13 @@ arguments and output.
   `~N tok/s`. pi reports token counts only when a reply ends, so the bridge
   can't know the real rate mid-stream; the page counts characters (about four
   per token) over the last three seconds. It disappears while a tool runs.
+- **Subagents.** With pi's example `subagent` extension installed
+  (`examples/extensions/subagent`), a second bar appears above the status bar
+  while a subagent works: on the left, the agent running (its step in a
+  chain, or how many are done in parallel), its latest tool call and the
+  seconds; on the right, its own context against the model's window. It goes
+  away when the tool returns. The main conversation only waits: no
+  "prefilling" while a tool runs.
 
 ## Changes and files
 

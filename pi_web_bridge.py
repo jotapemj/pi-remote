@@ -1153,6 +1153,49 @@ def tool_gist(args):
     return ""
 
 
+def sub_summary(args, details=None):
+    """Resumen de la herramienta `subagent` para su barra: plan de agentes,
+    el que corre, sus vueltas, su contexto y su ultima herramienta. Los
+    mensajes del hijo no viajan (pueden ser megas)."""
+    a = args_dict(args)
+    if isinstance(a.get("chain"), list) and a["chain"]:
+        mode, plan = "chain", a["chain"]
+    elif isinstance(a.get("tasks"), list) and a["tasks"]:
+        mode, plan = "parallel", a["tasks"]
+    else:
+        mode, plan = "single", [a]
+    names = [str(p.get("agent") or "?") for p in plan if isinstance(p, dict)]
+    res = [r for r in ((details or {}).get("results") or [])
+           if isinstance(r, dict)]
+    if mode == "parallel":
+        live = [r for r in res if r.get("exitCode") == -1]
+        done = len(res) - len(live) if res else 0
+        cur = max(live or res or [{}],
+                  key=lambda r: (r.get("usage") or {}).get("contextTokens") or 0)
+    elif mode == "chain":
+        cur = res[-1] if res else {}
+        done = max(0, len(res) - 1)
+    else:
+        cur = res[0] if res else {}
+        done = 0
+    tool = gist = None
+    for m in reversed(cur.get("messages") or []):
+        if not isinstance(m, dict) or m.get("role") != "assistant":
+            continue
+        calls = [p for p in m.get("content") or []
+                 if isinstance(p, dict) and p.get("type") == "toolCall"]
+        if calls:
+            tool = calls[-1].get("name")
+            gist = tool_gist(calls[-1].get("arguments"))[:120]
+            break
+    u = cur.get("usage") or {}
+    return {"mode": mode, "agents": names, "total": len(names), "done": done,
+            "name": cur.get("agent") or (names[min(done, len(names) - 1)]
+                                         if names else "?"),
+            "turns": u.get("turns") or 0, "ctx": u.get("contextTokens") or 0,
+            "tool": tool, "gist": gist, "model": cur.get("model")}
+
+
 def text_of(content):
     """A message body is either a string or a list of typed blocks."""
     if isinstance(content, str):
@@ -3682,6 +3725,8 @@ class Bridge:
             # tareas en segundo plano: interruptor, si el pi vivo la cargo, y
             # las del proyecto abierto para el panel
             "bgTasks": read_bg_tasks(), "bgTasksLive": False, "bg": [],
+            # subagente en marcha (sub_summary + callId y t0); None si no
+            "sub": None,
             # voz: si el modelo esta en disco y, instalando, fase y bytes
             "tts": {"ready": pi_tts.ready(), "phase": None, "done": 0,
                     "total": 0, "error": None},
@@ -3797,7 +3842,7 @@ class Bridge:
         self.gen += 1
         self.switching = time.monotonic()    # hasta que llegue el historial
         self.held = []
-        self.state.update(alive=True, running=False, tool=None, cwd=cwd,
+        self.state.update(alive=True, running=False, tool=None, cwd=cwd, sub=None,
                           context=None, sessionName=None, waiting=False,
                           recent=remember(cwd), loading=True,
                           askUserLive=ask, changes=None, bgTasksLive=bgx,
@@ -3917,6 +3962,7 @@ class Bridge:
         llegue el `tool_execution_end`. Dejarlas en marcha es mentir: el
         punto sigue parpadeando y nadie va a apagarlo.
         """
+        self.state["sub"] = None          # su barra se va con el turno
         for item in self.log:
             if item.get("kind") == "tool" and item.get("status") == "running":
                 self.patch(item, status="stale")
@@ -4208,6 +4254,10 @@ class Bridge:
         elif t == "tool_execution_start":
             self.state["tool"] = ev.get("toolName")
             self.tool_t0 = time.time()
+            if ev.get("toolName") == "subagent":    # su barra, sobre la lectura
+                self.state["sub"] = dict(sub_summary(ev.get("args")),
+                                         callId=ev.get("toolCallId"),
+                                         t0=time.time())
             if ev.get("toolName") == "ask_user":
                 self.push_state()       # su tarjeta es la pregunta: sin fila
                 return
@@ -4221,8 +4271,20 @@ class Bridge:
             self.push(item)
             self.push_state()
 
+        elif t == "tool_execution_update":
+            sub = self.state.get("sub")
+            if sub and sub.get("callId") == ev.get("toolCallId"):
+                pr = ev.get("partialResult") or {}
+                self.state["sub"] = dict(
+                    sub_summary(ev.get("args"), pr.get("details")),
+                    callId=sub["callId"], t0=sub["t0"])
+                self.push_state()
+
         elif t == "tool_execution_end":
             call = ev.get("toolCallId")
+            sub = self.state.get("sub")
+            if sub and sub.get("callId") == call:
+                self.state["sub"] = None
             for item in reversed(self.log):
                 if item.get("kind") == "tool" and item.get("callId") == call:
                     content = (ev.get("result") or {}).get("content", [])

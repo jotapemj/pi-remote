@@ -288,6 +288,44 @@ def turn(text, nimg=0):
         out({"type": "agent_end", "messages": [], "willRetry": False})
         out({"type": "agent_settled"})
         return
+    if "subagentrun" in text:   # extension subagent: cadena scout -> planner
+        def res(agent, ctx, turns, tool=None, code=-1):
+            msgs = []
+            if tool:
+                msgs.append({"role": "assistant", "content": [
+                    {"type": "toolCall", "name": tool[0],
+                     "arguments": tool[1]}]})
+            return {"agent": agent, "exitCode": code, "messages": msgs,
+                    "usage": {"contextTokens": ctx, "turns": turns},
+                    "model": "qwen"}
+        args = {"chain": [{"agent": "scout", "task": "busca"},
+                          {"agent": "planner", "task": "{previous}"}]}
+        out({"type": "agent_start"})
+        say(["Lanzo un scout."], "Lanzo un scout.")
+        out({"type": "message_start",
+             "message": {"role": "assistant", "content": []}})
+        out({"type": "tool_execution_start", "toolCallId": "sa1",
+             "toolName": "subagent", "args": args})
+        hold = 1.2 if "slow" in text else 0.6
+        for details in (
+                [res("scout", 40000, 1, ("grep", {"pattern": "dolphin"}))],
+                [res("scout", 52000, 2, ("read", {"path": "gx/tev.cpp"}), 0),
+                 res("planner", 9000, 1)]):
+            time.sleep(hold)
+            out({"type": "tool_execution_update", "toolCallId": "sa1",
+                 "toolName": "subagent", "args": args, "partialResult": {
+                     "content": [{"type": "text", "text": "..."}],
+                     "details": {"mode": "chain", "results": details}}})
+        time.sleep(hold)
+        out({"type": "tool_execution_end", "toolCallId": "sa1",
+             "toolName": "subagent", "isError": False, "result": {
+                 "content": [{"type": "text", "text": "plan listo"}]}})
+        out({"type": "message_end", "message": {
+            "role": "assistant", "content": [], "usage": USAGE}})
+        say(["Hecho."], "Hecho.")
+        out({"type": "agent_end", "messages": [], "willRetry": False})
+        out({"type": "agent_settled"})
+        return
     if "bgrunrow" in text:    # el agente lanza una tarea entre dos lecturas
         out({"type": "agent_start"})
         out({"type": "message_start",
