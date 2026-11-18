@@ -200,6 +200,44 @@ async def main():
                  rv["table"] <= rv["wrap"] + 1),
             ]
 
+            # --- fundido lateral al desplazar: nada en reposo ni en topes
+            wide = "\n".join([
+                "| " + " | ".join("columna%d" % i for i in range(12)) + " |",
+                "|" + "---|" * 12,
+                "| " + " | ".join("valor%d" % i for i in range(12)) + " |"])
+            await js("feed.innerHTML=''; nodes.clear();"
+                     " render({id:5, kind:'assistant', streaming:false,"
+                     " text:%s}); paint();" % json.dumps(wide))
+            await asyncio.sleep(0.2)
+            FADE = ("(() => { const w = $('.said .twrap');"
+                    " const cs = getComputedStyle(w);"
+                    " return [w.classList.contains('fl'),"
+                    " w.classList.contains('fr'),"
+                    " (cs.maskImage || cs.webkitMaskImage || 'none') !== 'none',"
+                    " w.scrollWidth - w.clientWidth]; })()")
+            rest = await js(FADE)
+
+            async def to(x):
+                await js("(() => { const w = $('.said .twrap');"
+                         " w.scrollLeft = %s; })()" % x)
+                await asyncio.sleep(0.15)
+                return await js(FADE)
+            mid = await to(80)
+            end = await to(99999)
+            back = await to(0)
+            print("  fundido: reposo=%s medio=%s final=%s vuelta=%s"
+                  % (rest, mid, end, back))
+            checks += [
+                ("tabla ancha: hay desplazamiento", rest[3] > 100),
+                ("en reposo, sin fundido", rest[:3] == [False, False, False]),
+                ("a medio desplazar, fundido en los dos lados",
+                 mid[:3] == [True, True, True]),
+                ("en el tope derecho, solo el izquierdo",
+                 end[:2] == [True, False] and end[2] is True),
+                ("de vuelta al tope izquierdo, sin fundido",
+                 back[:3] == [False, False, False]),
+            ]
+
             checks.append(("sin errores de consola en el navegador",
                            not p.problems))
     return checks

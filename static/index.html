@@ -525,6 +525,21 @@ main{flex:1; overflow-y:auto; overflow-x:hidden; padding:16px var(--gut) 8px; po
    lineas, solo por espacios (partir palabras dejaba columnas de 2 letras), y
    cada columna tiene un minimo; si no cabe, scroll propio */
 .said .twrap{overflow-x:auto; margin:.9em 0; -webkit-overflow-scrolling:touch}
+/* fundido lateral de la tabla: solo cuando ya se ha desplazado (en reposo
+   nada) y nunca en el lado que esta en su tope (twFade) */
+.said .twrap.fr{
+  -webkit-mask-image:linear-gradient(90deg,#000 0,
+    #000 calc(100% - 22px),transparent 100%);
+  mask-image:linear-gradient(90deg,#000 0,
+    #000 calc(100% - 22px),transparent 100%)}
+.said .twrap.fl{
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 22px,#000 100%);
+  mask-image:linear-gradient(90deg,transparent 0,#000 22px,#000 100%)}
+.said .twrap.fl.fr{
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 22px,
+    #000 calc(100% - 22px),transparent 100%);
+  mask-image:linear-gradient(90deg,transparent 0,#000 22px,
+    #000 calc(100% - 22px),transparent 100%)}
 .said table{border-collapse:collapse; font:500 12.5px/1.5 var(--mono)}
 .said th,.said td{border:1px solid var(--rule); padding:6px 11px;
   text-align:left; white-space:normal; min-width:10ch; vertical-align:top;
@@ -4358,6 +4373,18 @@ function legacyCopy(text){
   return ok;
 }
 /* los <details> nativos abren de golpe: se anima la altura a mano */
+/* tablas: fundido en el lado que aun esconde columnas, solo tras empezar a
+   desplazar. scroll no burbujea: se escucha en captura */
+function twFade(w){
+  const sl = w.scrollLeft, max = w.scrollWidth - w.clientWidth;
+  const moved = sl > 1;
+  w.classList.toggle("fl", moved);
+  w.classList.toggle("fr", moved && sl < max - 1);
+}
+feed.addEventListener("scroll", e=>{
+  const w = e.target;
+  if(w.classList && w.classList.contains("twrap")) twFade(w);
+}, true);
 feed.addEventListener("click", e=>{
   // miniatura de tool o foto del usuario -> a lo grande
   const tim = e.target.closest(".tim, .uimgs img");
