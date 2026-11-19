@@ -155,6 +155,53 @@ async def in_page():
             print("  no-imagen: tim=%s" % noimg)
             checks.append(("un mimeType no-imagen no se pinta", noimg == 0))
 
+            # en un tramo plegado (lo normal en vivo y en el historial): la
+            # imagen sale FUERA del pliegue, bajo la fila, y dentro no se repite
+            await js("feed.innerHTML=''; nodes.clear();"
+                     " render({id:3, kind:'tool', name:'bash', status:'done',"
+                     " args:{command:'shot.py'}, output:'ok'});"
+                     " render({id:4, kind:'tool', name:'read', status:'done',"
+                     " args:{path:'frame.png'}, output:'Read image file',"
+                     " images:[{type:'image', data:'%s',"
+                     " mimeType:'image/png'}]});"
+                     " groupToolRun(false);"
+                     " render({id:5, kind:'assistant', streaming:false,"
+                     " text:'Sale una cinematica.'})" % PNG)
+            await asyncio.sleep(0.2)
+            g = await js("(() => { const g = $('.toolgroup'),"
+                         " s = g && g.querySelector(':scope > .gimgs'),"
+                         " im = s && s.querySelector('.tim'),"
+                         " hd = g.querySelector('.ghead').getBoundingClientRect(),"
+                         " r = im && im.getBoundingClientRect(),"
+                         " inner = g.querySelector('.gbody .cout.timgs');"
+                         " return {collapsed: g.classList.contains('collapsed'),"
+                         " n: s ? s.querySelectorAll('.tim').length : 0,"
+                         " visible: !!r && r.height > 0,"
+                         " square: !!r && Math.abs(r.width - r.height) < 1"
+                         "  && r.height <= 130"
+                         "  && getComputedStyle(im).objectFit === 'cover',"
+                         " below: !!r && r.top >= hd.bottom - 1,"
+                         " innerHidden: !inner ||"
+                         "  getComputedStyle(inner).display === 'none',"
+                         " beforeText: g.nextElementSibling &&"
+                         "  g.nextElementSibling.textContent.includes('cinematica')};"
+                         " })()")
+            print("  tramo plegado:", g)
+            checks += [
+                ("tramo plegado: la imagen se ve sin desplegar",
+                 g["collapsed"] is True and g["n"] == 1 and g["visible"]),
+                ("va bajo la fila del tramo y antes del texto",
+                 g["below"] and g["beforeText"]),
+                ("dentro del tramo no se repite", g["innerHidden"]),
+                ("miniatura cuadrada recortada, sin estirar el chat",
+                 g["square"]),
+            ]
+            await js("$('#lightbox').hidden = true;"
+                     " $('.toolgroup > .gimgs .tim').click()")
+            await asyncio.sleep(0.15)
+            lbg = await js("!$('#lightbox').hidden")
+            checks.append(("tocarla la abre a pantalla", lbg is True))
+
             checks.append(("sin errores de consola", not p.problems))
     return checks
 

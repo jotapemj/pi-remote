@@ -792,6 +792,12 @@ html.hide-think .think-turn{display:none}
 .cempty{color:var(--faint); font-style:italic}
 /* imagen que devuelve una herramienta: miniatura en la caja, ampliable */
 .toolimgs{padding:8px 11px; display:flex; flex-wrap:wrap; gap:8px}
+/* en un tramo plegado la imagen sale fuera, bajo su fila (.gimgs): lo que
+   el agente miro se ve sin desplegar, como en Claude. Dentro no se repite */
+.gbody .cout.timgs{display:none}
+.gimgs{display:flex; flex-wrap:wrap; gap:8px; padding:4px 0 6px}
+.gimgs .tim{width:120px; height:120px; max-width:none; max-height:none;
+  object-fit:cover; border-radius:12px}   /* cuadrada, como la del usuario */
 .tim{
   max-height:160px; max-width:100%; border-radius:8px;
   border:1px solid var(--rule); cursor:zoom-in; display:block;
@@ -1464,9 +1470,11 @@ footer > *{position:relative; z-index:1}
 .thx .i{width:13px; height:13px}
 /* imagenes dentro de la burbuja de usuario */
 .uimgs{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px}
+/* miniatura cuadrada recortada: una captura alargada no estira el chat;
+   la imagen entera esta a un toque (lightbox) */
 .uimgs img{
-  max-width:200px; max-height:220px; border-radius:10px; display:block;
-  border:1px solid var(--rule); cursor:zoom-in;
+  width:120px; height:120px; object-fit:cover; border-radius:10px;
+  display:block; border:1px solid var(--rule); cursor:zoom-in;
 }
 .cmeta{                                 /* modelo y razonamiento, sutil */
   font:400 10.5px/1.4 var(--sans); color:var(--faint);
@@ -4020,6 +4028,25 @@ function paintGroup(group){
   const live = group.classList.contains("live");
   const last = items[items.length - 1];
   group.querySelector(".gnow").innerHTML = live && last ? stepNow(last) : "";
+  // imagenes que vio el agente (read de un png): miniaturas fuera del
+  // pliegue. Solo se rehacen si cambian (son base64 grandes)
+  const ims = items.filter(it => it.kind === "tool" && it.images)
+    .flatMap(it => it.images.filter(im =>
+      /^image\/(png|jpe?g|webp|gif)$/.test(im.mimeType || "")));
+  const ikey = ims.map(im => (im.data || "").length).join(",");
+  if(group.__imgKey !== ikey){
+    group.__imgKey = ikey;
+    let strip = group.querySelector(":scope > .gimgs");
+    if(!ims.length){ if(strip) strip.remove(); }
+    else {
+      if(!strip){
+        strip = document.createElement("div"); strip.className = "gimgs";
+        group.appendChild(strip);
+      }
+      strip.innerHTML = ims.map(im => `<img class="tim"`
+        + ` src="data:${im.mimeType};base64,${im.data}" alt="">`).join("");
+    }
+  }
   // solo razonamiento y oculto: nada que contar, la fila sobra
   group.hidden = !L.text && !live;
 }
@@ -4251,7 +4278,7 @@ function html(it){
     // imagen que devuelve la herramienta (p.ej. read de un png): miniatura
     // bajo la salida; al pulsarla se abre en grande
     const timg = (it.images && it.images.length)
-      ? `<div class="cout"><div class="ch">${ico("image")}`
+      ? `<div class="cout timgs"><div class="ch">${ico("image")}`
         + `<span>${esc(T("image"))}</span></div><div class="toolimgs">`
         + it.images.map(im =>
             /^image\/(png|jpe?g|webp|gif)$/.test(im.mimeType || "")

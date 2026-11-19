@@ -146,6 +146,14 @@ async def in_page():
                            "'.blk-you .uimgs img').length,"
                            " i ? i.src.startsWith('data:image/png;base64,')"
                            " : false];})()")
+            sq = await js("(() => { const i = document.querySelector("
+                          "'.blk-you .uimgs img'), r = i.getBoundingClientRect();"
+                          " return [r.width, r.height,"
+                          " getComputedStyle(i).objectFit]; })()")
+            print("  miniatura usuario: %sx%s %s" % tuple(sq))
+            checks.append(("la foto del usuario es un cuadrado recortado",
+                           abs(sq[0] - sq[1]) < 1 and sq[1] <= 130
+                           and sq[2] == "cover"))
             # al pulsar la foto se abre en el lightbox
             await js("document.querySelector('.blk-you .uimgs img').click()")
             await asyncio.sleep(0.3)
