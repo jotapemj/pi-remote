@@ -1025,6 +1025,10 @@ html.hide-think .think-turn{display:none}
   word-break:break-word}
 .bgcmd{font:400 13px/1.5 var(--mono); white-space:pre; overflow-x:auto;
   word-break:normal}
+/* comando de shell coloreado (shHtml): orden en ambar, cadenas en menta,
+   variables en coral; opciones y operadores en gris, comentarios tenues */
+.shc{color:var(--amber)} .shs{color:var(--mint)} .shv{color:var(--coral)}
+.sho{color:var(--dim)} .shk{color:var(--faint); font-style:italic}
 #sheetBody .bgbox + .shead, #sheetBody .bglog + .shead{margin-top:22px}
 .bgperm{display:flex; gap:8px; align-items:flex-start; margin-top:10px;
   font:400 13px/1.4 var(--sans)}
@@ -4257,7 +4261,10 @@ function html(it){
     const full = it.lines || bl ? "" : gist(it.args);
     const cmd = full
       ? `<div class="ccmd"><div class="ch">${ico("terminal")}`
-        + `<span>${esc(T("command"))}</span></div><pre>${esc(full)}</pre></div>`
+        + `<span>${esc(T("command"))}</span></div><pre>`
+        + (it.args && typeof it.args.command === "string"
+           && full === it.args.command.trim() ? shHtml(full) : esc(full))
+        + `</pre></div>`
       : "";
     const out = it.lines ? diffHtml(it.lines)
       : done ? `<div class="cout"><div class="ch">${ico("terminal")}`
@@ -8966,6 +8973,7 @@ let gitDiff = null, gitPath = null, gitAsked = false;
 let filesPath = "", filesData = null, fileData = null, filePath = null;
 let treeData = null;      // session_tree: filas del arbol de la sesion
 let bgId = null, bgLog = null, bgTimer = 0;   // la tarea abierta en la hoja
+let bgTick = 0, bgKeep = null;   // reloj por segundo; scroll al refrescar
 let bgAll = null, bgFold = {run: false, done: false};   // la hoja de tareas
 let pdfLib = null, pdfDoc = null;   // PDF.js y el documento abierto
 let pdfIO = null, pdfZ = 1, pdfGen = 0, pdfRT = 0;   // vista, zoom, repintado
@@ -9586,8 +9594,17 @@ function paintSheet(page){
   $("#sheet").classList.toggle("fullh",
     page === "store" || page === "gitdiff" || page === "fileview"
     || page === "bgtask" || page === "bglist");
-  if(page !== "bgtask"){ clearTimeout(bgTimer); bgTimer = 0; }
+  if(page !== "bgtask"){ clearTimeout(bgTimer); bgTimer = 0;
+                         clearInterval(bgTick); bgTick = 0; }
   const body = $("#sheetBody"), back = $("#sheetBack");
+  // refresco de la misma tarea (cada 2 s): sin perder donde se miraba
+  bgKeep = null;
+  if(page === "bgtask" && body.querySelector(".bgtop")){
+    const c = body.querySelector(".bgcmd"), l = body.querySelector(".bglog");
+    bgKeep = {top: body.scrollTop,
+              end: body.scrollHeight - body.scrollTop - body.clientHeight < 40,
+              cmd: c ? c.scrollLeft : 0, log: l ? l.scrollLeft : 0};
+  }
   body.innerHTML = "";
   back.hidden = page === "root";
   if(!back.innerHTML) back.innerHTML = ico("back");
@@ -10893,7 +10910,7 @@ function paintSheet(page){
         `<div class="shead bgsh"><span>${esc(T("bgCmd"))}</span>`
         + `<button type="button" class="bgcopy" aria-label="${esc(T("bgCmd"))}">`
         + ico("copy") + `</button></div>`
-        + `<pre class="bgbox bgcmd">${esc(cmd)}</pre>`);
+        + `<pre class="bgbox bgcmd">${shHtml(cmd)}</pre>`);
       const cb = body.querySelector(".bgcopy");
       cb.onclick = async () => {
         const ok = await copyText(cmd);
@@ -10914,7 +10931,22 @@ function paintSheet(page){
         if(sheetPage === "bgtask") send({type:"bg_log", id: bgId}); },
         lines === null ? 0 : 2000);
     }
-    requestAnimationFrame(() => { body.scrollTop = body.scrollHeight; });
+    // al abrir, al final (la salida nueva); al refrescar, donde estaba
+    const keep = bgKeep;
+    if(keep){
+      const c = body.querySelector(".bgcmd"), l = body.querySelector(".bglog");
+      if(c) c.scrollLeft = keep.cmd;
+      if(l) l.scrollLeft = keep.log;
+      body.scrollTop = keep.end ? body.scrollHeight : keep.top;
+    } else requestAnimationFrame(() => { body.scrollTop = body.scrollHeight; });
+    // el tiempo corre cada segundo, no a saltos de 2 con el refresco
+    clearInterval(bgTick); bgTick = 0;
+    if(r.status === "running") bgTick = setInterval(() => {
+      const el = sheetPage === "bgtask" && $("#sheetBody .bgts");
+      const now = (state.bg || []).find(x => x.id === bgId) || r;
+      if(!el){ clearInterval(bgTick); bgTick = 0; return; }
+      el.lastChild.textContent = bgStateText(now);
+    }, 1000);
     return;
   }
   if(page === "worktrees"){
@@ -12079,6 +12111,59 @@ async function pdfView(body, path){
 const bgAgo = ms => { const s = Math.max(0, Math.round(ms / 1000));
   return s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m " + (s % 60) + "s"
     : Math.floor(s / 3600) + "h " + Math.floor(s % 3600 / 60) + "m"; };
+/* comando de shell a HTML coloreado. Tokenizador corto, sin pretension de
+   parser: cadenas solo dentro de su linea (un apostrofo suelto en un
+   heredoc no tine el resto), orden = primera palabra tras inicio de linea,
+   |, ||, &&, ; o ( */
+function shHtml(src){
+  let out = "", i = 0, head = true;
+  const n = src.length;
+  const span = (c, t) => `<span class="${c}">${esc(t)}</span>`;
+  while(i < n){
+    const ch = src[i];
+    if(ch === "\n"){ out += "\n"; i++; head = true; continue; }
+    if(ch === " " || ch === "\t"){ out += ch; i++; continue; }
+    if(ch === "#" && (i === 0 || /\s/.test(src[i - 1]))){
+      const e = src.indexOf("\n", i);
+      const j = e < 0 ? n : e;
+      out += span("shk", src.slice(i, j)); i = j; continue;
+    }
+    if(ch === "'" || ch === '"'){
+      let j = i + 1;
+      while(j < n && src[j] !== ch && src[j] !== "\n"){
+        if(ch === '"' && src[j] === "\\") j++;
+        j++;
+      }
+      if(j < n && src[j] === ch){
+        out += span("shs", src.slice(i, j + 1)); i = j + 1; head = false;
+        continue;
+      }
+    }
+    if(ch === "$" && /[\w{(]/.test(src[i + 1] || "")){
+      const m = /^\$(\{[^}\n]*\}|\w+)/.exec(src.slice(i));
+      if(m){ out += span("shv", m[0]); i += m[0].length; head = false; continue; }
+    }
+    // redirecciones (2>&1, >>, <<) no abren orden; | && ; ( si
+    const rd = /^(\d*>>?(&\d+|&-)?|\d*<<?-?)/.exec(src.slice(i));
+    if(rd && rd[0] && /[<>]/.test(rd[0])){
+      out += span("sho", rd[0]); i += rd[0].length; continue;
+    }
+    const op = /^(\|\||&&|;;|[|;&()])/.exec(src.slice(i));
+    if(op){
+      out += span("sho", op[0]); i += op[0].length;
+      if(op[0] !== ")") head = true;
+      continue;
+    }
+    const wm = /^[^\s'"|;&()<>]+/.exec(src.slice(i));
+    if(!wm){ out += esc(ch); i++; continue; }      // comilla sin cerrar, \r
+    const w = wm[0];
+    if(head && !/=/.test(w)) { out += span("shc", w); head = false; }
+    else if(/^--?[\w-]/.test(w)) out += span("sho", w);
+    else out += esc(w);
+    i += w.length;
+  }
+  return out;
+}
 function bgStateText(r){
   if(r.status === "running")
     return T("bgRunning").replace("{t}", bgAgo(Date.now() - r.started));

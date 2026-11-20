@@ -186,6 +186,59 @@ async def in_page():
                     ("secciones Comando y Salida",
                      "Comando" in sheet["heads"] and "Salida" in sheet["heads"]),
                 ]
+
+                # comando coloreado como en Claude: orden, cadena, variable,
+                # opcion, operador y comentario; texto intacto
+                SRC = ("cd \"C:/x y\"; python - <<'EOF' --flag\n"
+                       "# nota\necho $HOME | grep -n it's 2>&1 >> log")
+                hl = await js("(() => { const d = document.createElement('div');"
+                              " d.innerHTML = shHtml(%s);"
+                              " const g = c => [...d.querySelectorAll('.' + c)]"
+                              ".map(e => e.textContent);"
+                              " return {txt: d.textContent, c: g('shc'),"
+                              " s: g('shs'), v: g('shv'), o: g('sho'),"
+                              " k: g('shk')}; })()" % json.dumps(SRC))
+                print("  coloreado:", hl)
+                inbox = await js("!!document.querySelector("
+                                 "'#sheetBody .bgcmd .shc')")
+                checks += [
+                    ("coloreado sin tocar el texto", hl["txt"] == SRC),
+                    ("ordenes, cadenas, variables, opciones y comentarios",
+                     hl["c"] == ["cd", "python", "echo", "grep"]
+                     and '"C:/x y"' in hl["s"] and "'EOF'" in hl["s"]
+                     and hl["v"] == ["$HOME"] and "--flag" in hl["o"]
+                     and "|" in hl["o"] and hl["k"] == ["# nota"]
+                     and "2>&1" in hl["o"] and ">>" in hl["o"]),
+                    ("la caja del comando de la tarea va coloreada", inbox),
+                ]
+
+                # refresco (cada 2 s): el scroll del comando no vuelve a 0
+                await js("const st = document.createElement('style');"
+                         " st.id = 'narrow';"
+                         " st.textContent = '#sheetBody .bgcmd{max-width:60px}';"
+                         " document.head.appendChild(st);")
+                await asyncio.sleep(0.1)
+                await js("$('#sheetBody .bgcmd').scrollLeft = 25")
+                sl0 = await js("$('#sheetBody .bgcmd').scrollLeft")
+                await js("paintSheet('bgtask')")
+                await asyncio.sleep(0.1)
+                sl1 = await js("$('#sheetBody .bgcmd').scrollLeft")
+                await js("$('#narrow').remove()")
+                print("  scroll del comando: %s -> %s" % (sl0, sl1))
+                checks.append(("al refrescar, el comando sigue donde estaba",
+                               sl0 > 0 and sl1 == sl0))
+
+                # el tiempo avanza cada segundo, sin esperar al refresco
+                await js("clearTimeout(bgTimer); bgTimer = 1")   # sin refresco
+                t1 = await js("$('#sheetBody .bgts').textContent")
+                await asyncio.sleep(1.1)
+                t2 = await js("$('#sheetBody .bgts').textContent")
+                await asyncio.sleep(1.1)
+                t3 = await js("$('#sheetBody .bgts').textContent")
+                await js("bgTimer = 0")
+                print("  reloj: %r %r %r" % (t1, t2, t3))
+                checks.append(("el tiempo de la tarea corre cada segundo",
+                               t1 != t2 and t2 != t3))
                 await js("$('#sheetBack').click()")
                 await asyncio.sleep(0.5)
                 back = await js(ROWS)
