@@ -3899,6 +3899,7 @@ class Bridge:
         self.summary_pending = False         # tras el abort, toca pedir el resumen
         self.summary_ctx = ""                # lo que hacia, para realimentarlo
         self.suggest_wanted = False          # el turno pide sugerencias
+        self.suggest_chain = False           # el ultimo mensaje las pidio
         self.suggest_seq = 0                 # cada turno, el suyo: descarta lo viejo
         self.last_answer_text = ""           # la ultima respuesta del turno
         self.restart_pending = False         # /restart mientras corre un turno
@@ -4309,6 +4310,13 @@ class Bridge:
         t = ev.get("type")
 
         if t == "agent_start":
+            # turno sin mensaje del usuario (una tarea de fondo despierta al
+            # agente): las sugerencias del turno anterior quedaban a mitad
+            # del chat. Fuera, y nuevas al asentar si el usuario las pedia
+            want = self.suggest_wanted or self.suggest_chain
+            self.drop_suggest()
+            self.suggest_wanted = want
+            self.last_answer_text = ""
             self.state.update(running=True, startedAt=time.time(), tool=None)
             self.cur = None
             self.prefill_t0 = time.time()
@@ -5219,6 +5227,7 @@ class Bridge:
             self.drop_suggest()
             self.last_answer_text = ""       # turno fresco, sin respuesta
             self.suggest_wanted = bool(msg.get("suggest")) and bool(text)
+            self.suggest_chain = self.suggest_wanted
             cmd = {"type": "prompt", "message": text}
             if images:
                 cmd["images"] = images       # pi acepta images en el prompt

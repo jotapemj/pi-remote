@@ -366,6 +366,36 @@ async def phase_with_endpoint(p, js, checks, proj, log):
          "<hint" not in last["said"] and "Hecho" in last["said"]),
     ]
 
+    # una tarea de fondo despierta al agente sin mensaje del usuario: la
+    # tanda del turno anterior se va (no queda a mitad del chat) y la
+    # respuesta nueva trae la suya
+    await send_turn(js, "bgwakelater")
+    await settle(js)
+    first = await until(js, "document.querySelectorAll('.suggests.src')"
+                            ".length === 1", 10)
+    rewoke = await until(js, "state.running === true", 8)
+    gone = await until(js, "document.querySelectorAll('.suggests')"
+                           ".length === 0", 3)
+    await settle(js)
+    again = await until(js, "document.querySelectorAll('.suggests.src')"
+                            ".length === 1", 10)
+    pos = await js("(() => {"
+                   " const g = feed.querySelector('.suggests.src');"
+                   " const s = [...feed.querySelectorAll('.said')];"
+                   " const last = s[s.length-1];"
+                   " return {last: last ? last.innerText.trim() : '',"
+                   " after: !!(g && last && (last.compareDocumentPosition(g)"
+                   " & Node.DOCUMENT_POSITION_FOLLOWING))};})()")
+    print("  despertar:", json.dumps(pos, ensure_ascii=True))
+    checks += [
+        ("antes del despertar, la tanda del turno", first is True),
+        ("la tarea despierta al agente", rewoke is True),
+        ("al despertar, la tanda vieja desaparece", gone is True),
+        ("al asentar de nuevo, una sola tanda nueva", again is True),
+        ("y va bajo la respuesta nueva",
+         pos["after"] is True and pos["last"] == "Tarea lista."),
+    ]
+
     # recarga: el snapshot no trae tandas. El item 'suggest' vive solo en la
     # pantalla; si entrara en el log, al reconectar volverian pulsables.
     await p.go()
