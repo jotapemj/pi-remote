@@ -64,8 +64,6 @@ async def main():
                  bool(asks) and "Que rama uso" in q),
                 ("y aparece contestada",
                  bool(asks) and bool(asks[0].get("answered"))),
-                ("el historial cierra con la nota del proyecto",
-                 kinds[-1] == "note"),
                 ("sin ids repetidos", len(ids) == len(set(ids))),
             ])
 

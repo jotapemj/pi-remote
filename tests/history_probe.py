@@ -85,7 +85,6 @@ async def main():
                  all(im["mimeType"] == "image/jpeg"
                      for i in hist if i.get("images")
                      for im in i["images"])),
-                ("la nota del proyecto cierra", kinds[-1] == "note"),
                 ("sin ids repetidos", len(ids) == len(set(ids))),
             ])
 

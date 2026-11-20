@@ -384,6 +384,13 @@ every known session by name. Lists are ordered by the last message, so
 opening an old session does not move it to the top. Right-click a project or a session (or tap its
 three dots) for its actions (new session, remove).
 
+Opening a session in another project restarts pi in that folder, and pi takes
+a few seconds to start when many extensions are installed. Meanwhile the
+bridge reads the session file itself and shows the conversation at once (the
+active branch, after the last compaction, as pi builds it); when pi is up, its
+own copy replaces it. A message sent during those seconds waits and goes out
+once pi has loaded the session.
+
 Removing a session does not delete it: pi has no delete over RPC, so the
 `.jsonl` is moved to a `_trash` folder beside it (the open session is refused).
 

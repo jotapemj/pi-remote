@@ -7,6 +7,7 @@ resumen. El interruptor de Functions lo guarda el puente (state.json) y el
 pi siguiente arranca con -e. Contra fake_pi.
 """
 import asyncio
+import threading
 import json
 import sys
 from collections import deque
@@ -50,6 +51,8 @@ def history():
         snapshot = staticmethod(lambda: {})
         release_held = staticmethod(lambda: None)
         load_history = B.Bridge.load_history
+        _load_history = B.Bridge._load_history
+        hist_lock, gen, hist_gen, preview_gen = threading.Lock(), 0, -1, -1
     b = Stub()
     call = lambda i: {"role": "assistant", "content": [
         {"type": "toolCall", "id": i, "name": "ask_user", "arguments": QS}]}

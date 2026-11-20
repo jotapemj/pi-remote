@@ -672,6 +672,10 @@ STATE = {"model": MODELS[0],
          "sessionName": "fake session", "sessionId": "abc123",
          "sessionFile": "/tmp/fake.jsonl", "messageCount": 4}
 
+# arranque lento, como pi cargando extensiones (3-5 s): preview_probe
+if os.environ.get("PI_FAKE_BOOT"):
+    time.sleep(float(os.environ["PI_FAKE_BOOT"]))
+
 for line in sys.stdin:
     line = line.strip()
     if not line:
@@ -701,6 +705,28 @@ for line in sys.stdin:
                                        "contextWindow": 32768,
                                        "percent": round(100.0 * TOKENS / 32768,
                                                         2)}}})
+    elif t == "switch_session":
+        # PI_FAKE_SESSION_MSGS=1: los mensajes salen del fichero (rama
+        # activa), como pi; si no, los de siempre (preview_probe usa ambos)
+        if os.environ.get("PI_FAKE_SESSION_MSGS") == "1":
+            by, last = {}, None
+            with open(cmd.get("sessionPath"), encoding="utf-8") as fh:
+                for ln in fh:
+                    e = json.loads(ln)
+                    if e.get("id"):
+                        by[e["id"]] = e
+                        last = e
+            chain = []
+            while last:
+                chain.append(last)
+                last = by.get(last.get("parentId"))
+            MESSAGES[:] = [e["message"] for e in reversed(chain)
+                           if e.get("type") == "message"]
+            STATE["sessionName"] = next(
+                (e.get("name") for e in reversed(list(by.values()))
+                 if e.get("type") == "session_info"), STATE["sessionName"])
+        out({"type": "response", "command": "switch_session", "success": True,
+             "data": {"cancelled": False}})
     elif t == "get_messages":
         out({"type": "response", "command": "get_messages", "success": True,
              "data": {"messages": MESSAGES}})

@@ -100,11 +100,9 @@ async def main():
             # la "i" de la nota, al medio aunque el texto ocupe dos lineas
             await js("""
               feed.innerHTML = ""; nodes.clear();
-              render({id:1, kind:"note", level:"info", key:"project",
-                      args:{path:"C:\\\\Users\\\\user\\\\Desktop"
-                                 + "\\\\Android Studio Projects"
-                                 + "\\\\my-app"},
-                      text:"project"});
+              render({id:1, kind:"note", level:"info",
+                      text:"project: C:\\\\Users\\\\user\\\\Desktop"
+                           + "\\\\Android Studio Projects\\\\my-app"});
             """)
             await asyncio.sleep(0.25)
             nota = await js("(() => {"

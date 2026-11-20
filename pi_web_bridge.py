@@ -296,6 +296,61 @@ def session_dir(cwd):
     return root
 
 
+def session_preview(path):
+    """Los mensajes de una sesion leidos del disco, para pintarla mientras
+    pi arranca (3-5 s con extensiones). Imita a pi: rama activa desde la
+    ultima entrada hacia atras por `parentId`, y con compactacion solo desde
+    `firstKeptEntryId`. Es una vista previa: `get_messages` la reemplaza.
+    Devuelve (mensajes, nombre de session_info o None)."""
+    by, last, name = {}, None, None
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(e, dict) or not e.get("id"):
+                continue                     # cabecera de la sesion
+            by[e["id"]] = e
+            last = e
+            if e.get("type") == "session_info" and "name" in e:
+                name = e.get("name") or None
+    branch, seen, cur = [], set(), last
+    while cur and cur["id"] not in seen:
+        seen.add(cur["id"])
+        branch.append(cur)
+        cur = by.get(cur.get("parentId"))
+    branch.reverse()
+    comp = max((i for i, e in enumerate(branch)
+                if e.get("type") == "compaction"), default=None)
+    if comp is not None:
+        keep = branch[comp].get("firstKeptEntryId")
+        start = next((i for i, e in enumerate(branch[:comp])
+                      if e["id"] == keep), comp)
+        branch = branch[start:comp] + branch[comp + 1:]
+    out = []
+    for e in branch:
+        t = e.get("type")
+        if t == "message" and isinstance(e.get("message"), dict):
+            if e["message"].get("role") != "system":
+                out.append(e["message"])
+        elif t == "custom_message":
+            out.append({"role": "custom", "customType": e.get("customType"),
+                        "content": e.get("content"),
+                        "display": e.get("display"),
+                        "details": e.get("details"),
+                        "timestamp": e.get("timestamp")})
+    return out, name
+
+
+def same_items(a, b):
+    """Dos transcriptos iguales salvo ids y hora de pintado (previa del
+    disco vs pi). `t` cae en "ahora" si el mensaje no trae timestamp."""
+    strip = lambda items: [{k: v for k, v in i.items() if k not in ("id", "t")}
+                           for i in items]
+    return len(a) == len(b) and strip(a) == strip(b)
+
+
 def session_label(path):
     """Nombre para el arbol, con esta prioridad:
 
@@ -3835,6 +3890,11 @@ class Bridge:
         # no, su burbuja se perdia y pi contestaba igual)
         self.switching = 0.0                 # monotonic del inicio, 0 = nada
         self.held = []                       # prompts en espera de la carga
+        # vista previa del disco vs historial real de pi: el real manda.
+        # hist_gen = generacion (self.gen) cuyo get_messages ya se pinto
+        self.hist_lock = threading.Lock()
+        self.hist_gen = -1
+        self.preview_gen = -1                # generacion con previa pintada
 
         self.proc = None                     # no project, no agent
         self.cwd = ""
@@ -3920,11 +3980,13 @@ class Bridge:
         self.refresh_changes()
         threading.Thread(target=self.reader, args=(self.proc, self.gen),
                          daemon=True).start()
-        self.note("info", "project", f"project: {cwd}", path=cwd)
         self.send_pi({"type": "get_state"})
         if session:
             # switch_session clears and reloads on its own: no double fetch
             self.send_pi({"type": "switch_session", "sessionPath": session})
+            # mientras pi arranca, el historial sale del disco
+            threading.Thread(target=self.preview_history,
+                             args=(session, self.gen), daemon=True).start()
         else:
             self.send_pi({"type": "get_messages"})
         self.push_state()
@@ -4647,9 +4709,16 @@ class Bridge:
             if not data.get("cancelled"):
                 self.autoname_done = False   # sesion nueva: puede autonombrarse
                 self.drop_suggest()          # y sus sugerencias, caducan
-                self.log.clear()
-                self.cur = None
-                self.emit({"type": "cleared"})
+                # con la previa del disco ya pintada no se vacia: el chat se
+                # quedaba en blanco (con el splash) hasta get_messages. Su
+                # snapshot la reemplaza de una vez
+                with self.hist_lock:
+                    keep = (self.preview_gen == self.gen
+                            and self.hist_gen != self.gen)
+                if not keep:
+                    self.log.clear()
+                    self.cur = None
+                    self.emit({"type": "cleared"})
                 self.send_pi({"type": "get_state"})
                 self.send_pi({"type": "get_session_stats"})
                 self.send_pi({"type": "get_messages"})
@@ -4752,12 +4821,38 @@ class Bridge:
 
     # ---- history
 
-    def load_history(self, messages):
+    def preview_history(self, path, gen):
+        """Pinta la sesion desde el disco sin esperar a pi (session_preview).
+        Si el historial real ya llego, o se cambio de proyecto, no hace nada."""
+        try:
+            msgs, name = session_preview(path)
+        except (OSError, ValueError, RecursionError) as exc:
+            print("preview:", exc, file=sys.stderr)
+            return
+        with self.hist_lock:
+            if gen != self.gen or self.hist_gen == gen:
+                return
+            if name and not self.state.get("sessionName"):
+                self.state["sessionName"] = name
+            self.load_history(msgs, preview=True)
+            self.preview_gen = gen
+
+    def load_history(self, messages, preview=False):
         """Rebuild the transcript from pi's own messages.
 
         Built in silence and sent as one snapshot: pushing item by item
         would be a few hundred websocket frames for a long session.
+        `preview`: los mensajes vienen del disco (preview_history); pi aun
+        arranca, asi que los prompts siguen retenidos hasta el real.
         """
+        if not preview:
+            with self.hist_lock:
+                self.hist_gen = self.gen       # desde aqui, la previa no pisa
+                self._load_history(messages)
+            return
+        self._load_history(messages, preview=True)
+
+    def _load_history(self, messages, preview=False):
         self.state["loading"] = False      # viaja en el snapshot de abajo
         if messages is None:        # command unsupported: keep what we have
             self.emit(self.snapshot())
@@ -4767,6 +4862,10 @@ class Bridge:
         waiting = [i for i in self.log
                    if i.get("kind") == "ask" and not i.get("answered")
                    and not i.get("expired")]
+        # el real tras la previa del disco: si sale igual, ni se reenvia
+        # (repintar el chat entero parpadeaba aunque fuera lo mismo)
+        prev = (list(self.log) if not preview
+                and self.preview_gen == self.gen else None)
         self.log.clear()
         self.cur = None
         calls = {}
@@ -4874,8 +4973,15 @@ class Bridge:
         for item in self.log:
             if item.get("kind") == "tool" and item.get("status") == "running":
                 item["status"] = "stale"
+        if prev is not None and same_items(prev, self.log):
+            self.log.clear()                # se quedan los de la previa
+            self.log.extend(prev)           # (con sus ids: el cliente los tiene)
+            self.push_state()
+            self.release_held()
+            return
         self.emit(self.snapshot())
-        self.release_held()                 # lo que llego durante la carga
+        if not preview:
+            self.release_held()             # lo que llego durante la carga
 
     # ---- guardrails dialogs
 

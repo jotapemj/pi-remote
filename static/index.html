@@ -3895,18 +3895,6 @@ function render(item){
     const g = el.closest(".toolgroup");
     if(g) paintGroup(g);
   }
-  // la nota de "carpeta abierta" es un aviso pasajero: se va con fade
-  if(item.kind === "note" && item.key === "project" && !el.dataset.seen){
-    el.dataset.seen = "1";
-    setTimeout(()=>{
-      el.style.transition = "opacity .6s cubic-bezier(.4,0,.2,1)";
-      // rAF para que el transition ya este aplicado antes de bajar la opacidad:
-      // sin esto, a veces desaparecia de golpe en vez de fundirse
-      requestAnimationFrame(()=>{ el.style.opacity = "0"; });
-      setTimeout(()=>{ if(el.parentNode){ el.remove(); nodes.delete(item.id); } },
-                 680);
-    }, 3500);
-  }
   keepDown(was);
   return el;
 }
@@ -8240,7 +8228,6 @@ const NOTES = {
       pi_exited:"pi exited. reopen the project.",
       not_folder:"not a folder: {path}",
       start_failed:"could not start pi: {err}",
-      project:"project: {path}",
       no_project:"no project open. pick a folder first.",
       cmd_failed:"{cmd} failed: {err}",
       compacting:"compacting the context\u2026",
@@ -8266,7 +8253,6 @@ const NOTES = {
       pi_exited:"pi ha salido. vuelve a abrir el proyecto.",
       not_folder:"no es una carpeta: {path}",
       start_failed:"no se pudo arrancar pi: {err}",
-      project:"proyecto: {path}",
       no_project:"sin proyecto. elige una carpeta primero.",
       cmd_failed:"{cmd} ha fallado: {err}",
       compacting:"compactando el contexto\u2026",
@@ -8292,7 +8278,6 @@ const NOTES = {
       pi_exited:"pi wurde beendet. Projekt erneut \u00f6ffnen.",
       not_folder:"kein Ordner: {path}",
       start_failed:"pi konnte nicht gestartet werden: {err}",
-      project:"Projekt: {path}",
       no_project:"Kein Projekt ge\u00f6ffnet. Zuerst einen Ordner w\u00e4hlen.",
       cmd_failed:"{cmd} fehlgeschlagen: {err}",
       compacting:"Kontext wird zusammengefasst\u2026",
@@ -8318,7 +8303,6 @@ const NOTES = {
       pi_exited:"pi s'est arr\u00e9t\u00e9. Rouvrir le projet.",
       not_folder:"pas un dossier : {path}",
       start_failed:"impossible de d\u00e9marrer pi : {err}",
-      project:"Projet : {path}",
       no_project:"Aucun projet ouvert. Choisissez d'abord un dossier.",
       cmd_failed:"{cmd} a \u00e9chou\u00e9 : {err}",
       compacting:"compactage du contexte\u2026",
@@ -8344,7 +8328,6 @@ const NOTES = {
       pi_exited:"o pi terminou. Reabra o projeto.",
       not_folder:"n\u00e3o \u00e9 uma pasta: {path}",
       start_failed:"n\u00e3o foi poss\u00edvel iniciar o pi: {err}",
-      project:"Projeto: {path}",
       no_project:"Nenhum projeto aberto. Escolha uma pasta primeiro.",
       cmd_failed:"{cmd} falhou: {err}",
       compacting:"a compactar o contexto\u2026",
@@ -8370,7 +8353,6 @@ const NOTES = {
       pi_exited:"pi 已退出。重新打开项目。",
       not_folder:"不是文件夹：{path}",
       start_failed:"无法启动 pi：{err}",
-      project:"项目：{path}",
       no_project:"未打开项目。先选择一个文件夹。",
       cmd_failed:"{cmd} 失败：{err}",
       compacting:"正在压缩上下文…",
