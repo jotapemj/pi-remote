@@ -652,7 +652,12 @@ can see; it rides along with your next message. Images over 2048 px are
 scaled down before they are sent. In the chat, tapping a sent image opens it
 full screen, with pinch zoom. Images the agent looks at (a `read` of a PNG,
 say a screenshot it just took) show as thumbnails under the folded row of
-its tool calls, without unfolding it; a tap opens them the same way.
+its tool calls, without unfolding it; a tap opens them the same way. A large
+image (a full-size PNG screenshot is several megabytes) stays on the bridge
+and is fetched by URL, so the chat history stays light; if
+[Pillow](https://pypi.org/project/pillow/) is installed, the chat gets a small
+JPEG thumbnail and the full image is only downloaded when opened. Pillow is
+optional: without it the full image is shown.
 
 <p align="center">
   <img src="docs/commands.png" width="860"

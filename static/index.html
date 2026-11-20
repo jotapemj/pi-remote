@@ -4033,7 +4033,7 @@ function paintGroup(group){
   const ims = items.filter(it => it.kind === "tool" && it.images)
     .flatMap(it => it.images.filter(im =>
       /^image\/(png|jpe?g|webp|gif)$/.test(im.mimeType || "")));
-  const ikey = ims.map(im => (im.data || "").length).join(",");
+  const ikey = ims.map(im => im.url || (im.data || "").length).join(",");
   if(group.__imgKey !== ikey){
     group.__imgKey = ikey;
     let strip = group.querySelector(":scope > .gimgs");
@@ -4043,8 +4043,7 @@ function paintGroup(group){
         strip = document.createElement("div"); strip.className = "gimgs";
         group.appendChild(strip);
       }
-      strip.innerHTML = ims.map(im => `<img class="tim"`
-        + ` src="data:${im.mimeType};base64,${im.data}" alt="">`).join("");
+      strip.innerHTML = ims.map(im => imgTag(im, "tim")).join("");
     }
   }
   // solo razonamiento y oculto: nada que contar, la fila sobra
@@ -4214,11 +4213,22 @@ function thoughtLabel(secs){
          u = n === 1 ? T("minOne") : T("minMany"); }
   return T("thoughtFor").replace("{n}", n).replace("{u}", u);
 }
+/* origen de una imagen del transcripto: en linea (base64) o, si era muy
+   gorda, servida por el puente (/api/img/<key>, con el token) */
+const imgSrc = (im, thumb) => im.url
+  ? im.url + "?token=" + encodeURIComponent(TOKEN) + (thumb ? "&thumb=1" : "")
+  : `data:${im.mimeType};base64,${im.data}`;
+/* miniatura en el chat (JPEG pequeno del puente si la imagen era gorda) y
+   la entera en data-full: solo se baja al abrirla */
+const imgTag = (im, cls) => `<img${cls ? ` class="${cls}"` : ""}`
+  + ` src="${esc(imgSrc(im, true))}"`
+  + (im.url ? ` data-full="${esc(imgSrc(im))}"` : "")   // en linea ya es la misma
+  + ` loading="lazy" decoding="async" alt="">`;
 function imgHtml(images){
   if(!images || !images.length) return "";
   return `<div class="uimgs">` + images.map(im =>
     /^image\/(png|jpe?g|webp|gif)$/.test(im.mimeType || "")
-      ? `<img src="data:${im.mimeType};base64,${im.data}" alt="">` : "")
+      ? imgTag(im) : "")
     .join("") + `</div>`;
 }
 function html(it){
@@ -4282,8 +4292,7 @@ function html(it){
         + `<span>${esc(T("image"))}</span></div><div class="toolimgs">`
         + it.images.map(im =>
             /^image\/(png|jpe?g|webp|gif)$/.test(im.mimeType || "")
-              ? `<img class="tim" src="data:${im.mimeType};base64,${im.data}"`
-                + ` alt="">` : "").join("")
+              ? imgTag(im, "tim") : "").join("")
         + `</div></div>`
       : "";
     const open = !done ? " open" : "";  // hechos y fallidos nacen plegados
@@ -4415,7 +4424,8 @@ feed.addEventListener("scroll", e=>{
 feed.addEventListener("click", e=>{
   // miniatura de tool o foto del usuario -> a lo grande
   const tim = e.target.closest(".tim, .uimgs img");
-  if(tim){ e.stopPropagation(); openLightbox(tim.src); return; }
+  if(tim){ e.stopPropagation(); openLightbox(tim.dataset.full || tim.src);
+           return; }
   const uf = e.target.closest(".ufold");
   if(uf){ foldToggle(uf.closest(".blk-you")); return; }
   const gh = e.target.closest(".ghead");

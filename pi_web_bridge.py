@@ -22,6 +22,8 @@ Env:
 """
 
 import asyncio
+import base64
+import hashlib
 import json
 import os
 import re
@@ -1195,7 +1197,79 @@ def text_of(content):
 
 
 IMG_MIME = re.compile(r"^image/(png|jpe?g|webp|gif)$", re.I)
-IMG_CAP = 1_500_000              # base64 chars; lo mas gordo no se guarda
+IMG_CAP = 1_500_000              # base64 chars: hasta aqui viaja en linea
+# Lo que pasa del tope (una captura PNG de 1280x960 son 6.5 MB en base64)
+# no viaja en el item: se queda aqui y el cliente la pide por /api/img/<key>.
+# Asi el snapshot sigue ligero y la imagen no se pierde. LRU por bytes.
+IMG_BIG_MAX = 40 * 1024 * 1024        # por imagen (decodificada)
+IMG_STORE_MAX = 256 * 1024 * 1024     # total en memoria
+IMG_STORE = OrderedDict()             # key -> (mime, bytes)
+IMG_STORE_LOCK = threading.Lock()
+
+
+def img_stash(data, mime):
+    """Guarda una imagen grande y devuelve su clave (sha1 del contenido)."""
+    try:
+        raw = base64.b64decode(data, validate=False)
+    except (ValueError, TypeError):
+        return None
+    if not raw or len(raw) > IMG_BIG_MAX:
+        return None
+    key = hashlib.sha1(raw).hexdigest()[:20]
+    with IMG_STORE_LOCK:
+        IMG_STORE[key] = (mime, raw)
+        IMG_STORE.move_to_end(key)
+        total = sum(len(v[1]) for v in IMG_STORE.values())
+        while total > IMG_STORE_MAX and len(IMG_STORE) > 1:
+            _, (_, old) = IMG_STORE.popitem(last=False)
+            total -= len(old)
+    return key
+
+
+def img_get(key):
+    with IMG_STORE_LOCK:
+        return IMG_STORE.get(key)
+
+
+# Miniatura del chat: JPEG con el lado corto a THUMB_PX (el hueco es un
+# cuadrado de 120 px CSS; 360 cubre pantallas 3x). Pillow es OPCIONAL: sin
+# el se sirve la imagen entera, como antes. Se hace al pedirla, una vez.
+THUMB_PX = 360
+IMG_THUMBS = OrderedDict()            # key -> bytes jpeg (pocas decenas de KB)
+
+
+def img_thumb(key):
+    with IMG_STORE_LOCK:
+        if key in IMG_THUMBS:
+            return IMG_THUMBS[key]
+    hit = img_get(key)
+    if not hit:
+        return None
+    try:
+        import io
+        from PIL import Image
+        im = Image.open(io.BytesIO(hit[1]))
+        im.seek(0)                    # un GIF animado: el primer cuadro
+        w, h = im.size
+        k = THUMB_PX / float(min(w, h) or 1)
+        if k < 1:
+            im = im.resize((max(1, round(w * k)), max(1, round(h * k))),
+                           Image.LANCZOS)
+        if im.mode != "RGB":          # sin alfa: fondo negro, como la caja
+            bg = Image.new("RGB", im.size, (0, 0, 0))
+            im = im.convert("RGBA")
+            bg.paste(im, mask=im.getchannel("A"))
+            im = bg
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=82, optimize=True)
+        data = out.getvalue()
+    except Exception:                 # noqa: BLE001 - sin Pillow o raro
+        return None
+    with IMG_STORE_LOCK:
+        IMG_THUMBS[key] = data
+        while len(IMG_THUMBS) > 400:
+            IMG_THUMBS.popitem(last=False)
+    return data
 
 
 def images_of(content):
@@ -1213,10 +1287,15 @@ def images_of(content):
         # el mime a veces llega con ";base64" (pegado en Android): se
         # normaliza antes de comparar, o la foto se pierde del historial
         mime = (b.get("mimeType") or "").split(";")[0]
-        if (b.get("type") == "image" and data
-                and IMG_MIME.match(mime)
-                and len(data) <= IMG_CAP):
+        if b.get("type") != "image" or not data or not IMG_MIME.match(mime):
+            continue
+        if len(data) <= IMG_CAP:
             out.append({"type": "image", "data": data, "mimeType": mime})
+        else:                            # grande: por URL, no en el item
+            key = img_stash(data, mime)
+            if key:
+                out.append({"type": "image", "url": "/api/img/" + key,
+                            "mimeType": mime})
     return out
 
 
@@ -6162,6 +6241,26 @@ async def tts_part(key: str, i: int, token: str = Query("")):
         return Response(status_code=404)
     return Response(wav, media_type="audio/wav",
                     headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/img/{key}")
+async def big_image(key: str, token: str = Query(""), thumb: int = Query(0)):
+    """Imagen grande de un tool result o de un mensaje (ver img_stash).
+    `thumb=1`: la miniatura del chat (img_thumb); si no se puede, la entera."""
+    if not good_token(token):
+        return JSONResponse({"error": "bad token"}, status_code=403)
+    hit = img_get(key) if re.fullmatch(r"[0-9a-f]{20}", key) else None
+    if not hit:
+        return Response(status_code=404)
+    if thumb:
+        small = await asyncio.to_thread(img_thumb, key)
+        if small:
+            return Response(small, media_type="image/jpeg",
+                            headers={"Cache-Control": "private, max-age=86400"})
+    mime, raw = hit
+    # la clave es el hash del contenido: no cambia nunca
+    return Response(raw, media_type=mime,
+                    headers={"Cache-Control": "private, max-age=86400"})
 
 
 @app.get("/api/trash")

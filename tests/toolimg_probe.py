@@ -9,7 +9,10 @@ import re
 
 import websockets
 
-from harness import Bridge, FakeProject, Page, report, WS_URL
+import urllib.error
+import urllib.request
+
+from harness import Bridge, FakeProject, Page, report, WS_URL, PORT, TOKEN
 
 PNG = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mP8"
        "z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
@@ -50,6 +53,90 @@ async def passthrough():
         ("y conserva el texto de la salida",
          bool(read) and "Read image file" in (read.get("output") or "")),
     ]
+
+
+async def big_image():
+    """Una captura gorda (sobre IMG_CAP) no se pierde: viaja por URL, el
+    puente la sirve con token, y el cliente la pinta bajo el tramo."""
+    tools = {}
+    checks = []
+    with FakeProject() as proj, Bridge():
+        async with websockets.connect(WS_URL, max_size=None) as ws:
+            await ws.recv()
+            await ws.send(json.dumps({"type": "open_project",
+                                      "path": proj.path}))
+            await asyncio.sleep(1.2)
+            await ws.send(json.dumps({"type": "prompt",
+                                      "message": "readimg big"}))
+            end = asyncio.get_event_loop().time() + 8
+            while asyncio.get_event_loop().time() < end:
+                try:
+                    m = json.loads(await asyncio.wait_for(ws.recv(), 2))
+                except asyncio.TimeoutError:
+                    break
+                if m.get("type") == "item" and m["item"].get("kind") == "tool":
+                    tools[m["item"]["id"]] = m["item"]
+                elif m.get("type") == "patch" and m["id"] in tools:
+                    tools[m["id"]].update(m["fields"])
+        read = next((t for t in tools.values() if t.get("name") == "read"), {})
+        im = (read.get("images") or [{}])[0]
+        url = im.get("url") or ""
+        base = "http://127.0.0.1:%d" % PORT
+        def get(u):
+            try:
+                with urllib.request.urlopen(base + u, timeout=5) as r:
+                    return r.status, r.headers.get("content-type"), r.read()
+            except urllib.error.HTTPError as e:
+                return e.code, None, b""
+        ok = get(url + "?token=" + TOKEN) if url else (0, None, b"")
+        bad = get(url + "?token=nope") if url else (0, None, b"")
+        th = get(url + "?token=" + TOKEN + "&thumb=1") if url else (0, None, b"")
+        print("  miniatura: %s %s %d bytes" % (th[0], th[1], len(th[2])))
+        print("  grande: url=%s data=%s -> %s %s %d bytes, sin token %s"
+              % (url, "data" in im, ok[0], ok[1], len(ok[2]), bad[0]))
+        checks += [
+            ("imagen gorda: viaja por URL, no en linea",
+             url.startswith("/api/img/") and "data" not in im),
+            ("el puente la sirve entera, como PNG",
+             ok[0] == 200 and ok[1] == "image/png"
+             and ok[2][:4] == b"\x89PNG" and len(ok[2]) > 1_000_000),
+            ("sin token, 403", bad[0] == 403),
+            ("la miniatura es un JPEG pequeno (no los megas)",
+             th[0] == 200 and th[1] == "image/jpeg"
+             and 0 < len(th[2]) < 150_000),
+        ]
+
+        async with Page(port=9376) as p:
+            await p.go()
+            await asyncio.sleep(1.5)
+            await p.js("groupToolRun(false)")
+            ld = False
+            for _ in range(40):
+                ld = await p.js("(() => { const i = document.querySelector("
+                                "'.toolgroup > .gimgs .tim');"
+                                " return !!i && i.complete"
+                                " && i.src.includes('thumb=1')"
+                                " && i.naturalHeight === 360; })()")
+                if ld:
+                    break
+                await asyncio.sleep(0.15)
+            print("  pagina: miniatura cargada por URL=%s" % ld)
+            checks.append(("la pagina pinta la miniatura (360 px) bajo el tramo",
+                           ld))
+            await p.js("$('.toolgroup > .gimgs .tim').click()")
+            full = False
+            for _ in range(40):
+                full = await p.js("!$('#lightbox').hidden"
+                                  " && !$('#lightbox img').src.includes('thumb=1')"
+                                  " && $('#lightbox img').complete"
+                                  " && $('#lightbox img').naturalWidth === 1000")
+                if full:
+                    break
+                await asyncio.sleep(0.15)
+            print("  al tocar: entera en el lightbox=%s" % full)
+            checks.append(("al tocarla se abre la imagen entera", full))
+            checks.append(("sin errores de consola (grande)", not p.problems))
+    return checks
 
 
 async def in_page():
@@ -209,6 +296,7 @@ async def in_page():
 async def main():
     checks = await passthrough()
     checks += await in_page()
+    checks += await big_image()
     return checks
 
 

@@ -176,7 +176,21 @@ def image_turn(nimg):
     out({"type": "agent_settled"})
 
 
-def readimg_turn():
+def big_png_b64(w=1000, h=700):
+    """PNG de ruido (no comprime): ~2.8 MB en base64, sobre IMG_CAP. Como
+    la captura de 1280x960 de JP que el puente tiraba."""
+    import base64, struct, zlib
+    raw = b"".join(b"\x00" + os.urandom(w * 3) for _ in range(h))
+    def chunk(t, d):
+        c = struct.pack(">I", len(d)) + t + d
+        return c + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    png = (b"\x89PNG\r\n\x1a\n"
+           + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b""))
+    return base64.b64encode(png).decode()
+
+
+def readimg_turn(big=False):
     """Una herramienta `read` que devuelve una imagen: prueba que el puente
     reenvia el ImageContent del tool result al cliente."""
     call = "cimg"
@@ -189,7 +203,8 @@ def readimg_turn():
     out({"type": "tool_execution_end", "toolCallId": call, "toolName": "read",
          "result": {"content": [
              {"type": "text", "text": "Read image file [image/png]"},
-             {"type": "image", "data": PNG_B64, "mimeType": "image/png"}]},
+             {"type": "image", "data": big_png_b64() if big else PNG_B64,
+              "mimeType": "image/png"}]},
          "isError": False})
     out({"type": "message_end", "message": {
         "role": "assistant",
@@ -269,7 +284,7 @@ def turn(text, nimg=0):
         tool_turn(text)
         return
     if "readimg" in text:
-        readimg_turn()
+        readimg_turn(big="big" in text)
         return
     if "genrate" in text:     # mide el tk/s: stream corto + cola larga tras el
         out({"type": "agent_start"})   # ultimo token (el bug contaba la cola)
