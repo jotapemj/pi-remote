@@ -882,8 +882,11 @@ of optional switches, each remembered per browser.
     - **Limits.** Three tasks at a time, always in the project folder; the
       tools only see and stop the tasks of the open project. Stopping a turn
       does not stop its tasks (aggressive abort leaves them alone); the chip's
-      Stop does. After five wake-ups in a row with no message from you, the
-      agent is told on its next turn instead of being woken. Finished tasks
+      Stop does. After a number of wake-ups in a row with no message from
+      you (*Successive background tasks* in Functions: 5 by default, 10, 20
+      or no limit; it applies at once), the agent is no longer woken: the
+      chat says the limit was reached, and the agent gets the result with
+      your next message. Finished tasks
       are kept for seven days in `~/.pi/agent/pi-remote-jobs`.
     - Tasks are detached from pi: switching project or restarting pi does not
       stop them, and the next pi picks them up from disk.

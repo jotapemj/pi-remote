@@ -366,6 +366,23 @@ def turn(text, nimg=0):
         out({"type": "agent_end", "messages": [], "willRetry": False})
         out({"type": "agent_settled"})
         return
+    if "bgwakelater" in text:  # turno normal; luego una tarea lo despierta
+        out({"type": "agent_start"})
+        say(["Lanzada."], "Lanzada.")
+        out({"type": "agent_end", "messages": [], "willRetry": False})
+        out({"type": "agent_settled"})
+        time.sleep(float(os.environ.get("PI_FAKE_WAKE", "2.5")))
+        out({"type": "agent_start"})          # sin prompt: lo dispara bg
+        say(["Tarea ", "lista."], "Tarea lista.")
+        out({"type": "agent_end", "messages": [], "willRetry": False})
+        out({"type": "agent_settled"})
+        return
+    if "bgwakelimit" in text:  # background.ts llego al tope de despertares
+        out({"type": "extension_ui_request", "id": "n-wake", "method": "notify",
+             "message": "pi-remote:bg-wake-limit", "notifyType": "warning"})
+        say(["ok"], "ok")
+        out({"type": "agent_settled"})
+        return
     if "bgnotify" in text:    # la extension de tareas avisa de que una acabo
         msg = {"role": "custom", "customType": "pi-remote:bg", "display": True,
                "content": "Background task #7 build: failed (exit code 2) "

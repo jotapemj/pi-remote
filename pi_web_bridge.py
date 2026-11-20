@@ -1621,6 +1621,30 @@ def bg_dir():
                 or Path.home() / ".pi" / "agent" / "pi-remote-jobs")
 
 
+BG_WAKES = (5, 10, 20, 0)               # despertares seguidos; 0 = sin limite
+BG_WAKE_LIMIT = "pi-remote:bg-wake-limit"   # el notify de background.ts
+
+
+def read_bg_wake():
+    v = read_state().get("bgWakeMax")
+    return v if v in BG_WAKES else 5
+
+
+def save_bg_wake(n):
+    """En state.json (Funciones) y en wake.json, que background.ts relee en
+    cada aviso: vale al momento, sin reiniciar pi."""
+    d = read_state()
+    d["bgWakeMax"] = n
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as fh:
+            json.dump(d, fh, indent=1)
+        bg_dir().mkdir(parents=True, exist_ok=True)
+        (bg_dir() / "wake.json").write_text(json.dumps({"wakeMax": n}),
+                                            encoding="utf-8")
+    except OSError as exc:
+        print("bg wake:", exc, file=sys.stderr)
+
+
 def pid_alive(pid):
     """Sin matar nada: en Windows, os.kill(pid, 0) de Python NO comprueba,
     llama a TerminateProcess. Ahi se pregunta el codigo de salida."""
@@ -3849,6 +3873,7 @@ class Bridge:
             # tareas en segundo plano: interruptor, si el pi vivo la cargo, y
             # las del proyecto abierto para el panel
             "bgTasks": read_bg_tasks(), "bgTasksLive": False, "bg": [],
+            "bgWakeMax": read_bg_wake(),     # tope de despertares seguidos
             # subagente en marcha (sub_summary + callId y t0); None si no
             "sub": None,
             # voz: si el modelo esta en disco y, instalando, fase y bytes
@@ -4989,6 +5014,10 @@ class Bridge:
         method, rid = ev.get("method"), ev.get("id")
 
         if method == "notify":
+            if ev.get("message") == BG_WAKE_LIMIT:     # background.ts
+                self.note("warn", "bgWakeLimit",
+                          "background task chain limit reached")
+                return
             self.push({"kind": "note",
                        "level": ev.get("notifyType", "info"),
                        "text": ev.get("message", "")})
@@ -5097,6 +5126,14 @@ class Bridge:
                 # el cuestionario manda JSON a pi y un resumen legible al item
                 self.answer(rid, {"value": choice},
                             msg.get("label") or choice)
+            return
+
+        if t == "bg_wake_set":
+            n = msg.get("n")
+            if n in BG_WAKES:
+                save_bg_wake(n)
+                self.state["bgWakeMax"] = n
+                self.push_state()
             return
 
         if t == "bg_tasks_set":

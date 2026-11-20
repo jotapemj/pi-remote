@@ -37,10 +37,11 @@ const pi = {
 };
 mod.default(pi);
 
-let answer = "Allow once", asked = [];
+let answer = "Allow once", asked = [], notes = [];
 const ctx = (over = {}) => ({
   cwd: proj, hasUI: true, mode: "rpc",
-  ui: { select: async (title, opts) => { asked.push({ title, opts }); return answer; } },
+  ui: { select: async (title, opts) => { asked.push({ title, opts }); return answer; },
+        notify: (m) => notes.push(m) },
   ...over,
 });
 const run = (name, params, c = ctx()) =>
@@ -130,6 +131,34 @@ sent.length = 0;
 const rr = await run("bg_run", { command: "true" });
 for (let t = 0; t < 20 && !sent.length; t++) await sleep(200);
 ok("cuando el usuario escribe, vuelve a despertar", sent[0] && sent[0].o.triggerTurn === true, sent);
+
+// --- al llegar al tope lo dice en pantalla (notify con marca), una vez
+ok("al tope, aviso en pantalla una sola vez",
+   notes.filter((m) => m === mod.WAKE_LIMIT).length === 1, notes);
+
+// --- el tope sale de wake.json (lo escribe pi remote): 2, y 0 = sin limite
+async function chain(n) {
+  await handlers.input[0]({}, ctx());
+  sent.length = 0; notes.length = 0;
+  for (let k = 0; k < n; k++) {
+    const r2 = await run("bg_run", { command: "true" });
+    await run("bg_wait", { id: r2.details.id, seconds: 10 });
+    const j2 = mod.readJob(r2.details.id); j2.notified = false;
+    fs.writeFileSync(path.join(process.env.PI_REMOTE_JOBS, r2.details.id + ".json"), JSON.stringify(j2));
+    for (let t = 0; t < 20 && sent.length <= k; t++) await sleep(200);
+  }
+  return sent.map((x) => !!x.o.triggerTurn);
+}
+const wf = path.join(process.env.PI_REMOTE_JOBS, "wake.json");
+fs.writeFileSync(wf, JSON.stringify({ wakeMax: 2 }));
+const t2 = await chain(3);
+ok("con tope 2, el tercero ya no despierta",
+   JSON.stringify(t2) === "[true,true,false]" && notes.length === 1, [t2, notes]);
+fs.writeFileSync(wf, JSON.stringify({ wakeMax: 0 }));
+const t0 = await chain(7);
+ok("sin limite (0), siempre despierta",
+   t0.length === 7 && t0.every(Boolean) && notes.length === 0, [t0, notes]);
+fs.unlinkSync(wf);
 
 // --- tope de tareas y parar
 const longs = [];

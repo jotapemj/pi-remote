@@ -30,7 +30,16 @@ const MAX_RUNNING = 3;
 // after bg_run the model called bg_wait for 120 s, blocking the very turn the
 // task was meant to free
 const WAIT_MAX = 30;
-const WAKE_MAX = 5;              // agent wake-ups in a row without the user
+const WAKE_MAX = 5;              // default: agent wake-ups in a row without the user
+// pi remote writes the user's choice here (Functions); 0 = no limit
+export const WAKE_LIMIT = "pi-remote:bg-wake-limit";   // notify marker
+function wakeMax(): number {
+	try {
+		const v = JSON.parse(fs.readFileSync(path.join(jobsDir(), "wake.json"), "utf8")).wakeMax;
+		if (typeof v === "number" && v >= 0) return v;
+	} catch {}
+	return WAKE_MAX;
+}
 const KEEP_DAYS = 7;
 const POLL_MS = 2000;
 
@@ -264,6 +273,7 @@ export default function background(pi: ExtensionAPI) {
 	let cwd = process.cwd();
 	let timer: ReturnType<typeof setInterval> | null = null;
 	let wakes = 0;
+	let ui: { notify: (m: string, t?: "info" | "warning" | "error") => void } | null = null;
 
 	// each call looks at the folder it was made in; `cwd` is the session's
 	const mine = (dir = cwd) => allJobs().filter((j) => sameDir(j.cwd, dir));
@@ -280,8 +290,15 @@ export default function background(pi: ExtensionAPI) {
 			`Background task ${describe(j)}.` +
 			(last.length ? `\nLast lines of its output:\n${last.join("\n")}` : "\nIt printed nothing.");
 		// a chain of wake-ups with nobody reading: report it, do not wake again
-		const wake = wakes < WAKE_MAX;
+		const max = wakeMax();
+		const wake = max === 0 || wakes < max;
 		if (wake) wakes++;
+		// the limit is hit now: say so on screen (pi remote shows it as a note);
+		// the result itself waits for the user's next message
+		else if (wakes === max) {
+			wakes++;
+			try { ui?.notify(WAKE_LIMIT, "warning"); } catch {}
+		}
 		pi.sendMessage(
 			{ customType: KIND, content: body, display: true,
 			  details: { id: j.id, status: j.status, code: j.code, label: j.label } },
@@ -303,6 +320,7 @@ export default function background(pi: ExtensionAPI) {
 
 	pi.on("session_start", async (_e, ctx) => {
 		cwd = ctx.cwd;
+		ui = ctx.ui;
 		sweepOld();
 		if (!timer) timer = setInterval(poll, POLL_MS);
 		poll();                               // what ended while pi was down

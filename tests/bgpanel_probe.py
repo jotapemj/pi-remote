@@ -342,6 +342,63 @@ async def in_page():
                                bool(nota) and "tarea #7 build" in nota
                                and "falló (código 2)" in nota))
 
+                # tope de despertares: la extension lo dice (notify con
+                # marca) y el chat lo pone en el idioma de la pagina
+                await asyncio.sleep(1.0)
+                await js("send({type:'prompt', message:'bgwakelimit'})")
+                lim = None
+                for _ in range(30):
+                    lim = await js("""(() => { const n = [...document
+                      .querySelectorAll('.note')].map(e => e.textContent)
+                      .find(t => t.includes('sucesivas')); return n || null; })()""")
+                    if lim:
+                        break
+                    await asyncio.sleep(0.2)
+                print("  tope:", lim)
+                checks.append(("al tope sale: Limite de tareas en segundo plano"
+                               " sucesivas alcanzado",
+                               (lim or "").strip() == "Límite de tareas en "
+                               "segundo plano sucesivas alcanzado"))
+
+                # el tope se elige en Funciones: 5, 10, 20, sin limite; va a
+                # state.json y a wake.json (la extension lo relee al momento)
+                await js("menuSheet(); goPage('functions')")
+                await asyncio.sleep(0.4)
+                row = await js("""(() => { const b = [...document.querySelectorAll(
+                  '#sheetBody .pick')].find(x => x.textContent.includes(
+                  'Tareas sucesivas')); return b ? b.textContent : null; })()""")
+                await js("""[...document.querySelectorAll('#sheetBody .pick')]
+                  .find(x => x.textContent.includes('Tareas sucesivas')).click()""")
+                await asyncio.sleep(0.4)
+                opts = await js("[...document.querySelectorAll('#sheetBody "
+                                ".mrow.bgwrow')].map(b => [b.textContent.trim(),"
+                                " b.classList.contains('sel')])")
+                await js("[...document.querySelectorAll('#sheetBody .mrow.bgwrow')]"
+                         "[1].click()")
+                wake = None
+                for _ in range(20):
+                    await asyncio.sleep(0.2)
+                    try:
+                        with open(os.path.join(jobs, "wake.json")) as f:
+                            wake = json.load(f)
+                        break
+                    except (OSError, ValueError):
+                        pass
+                st = await js("state.bgWakeMax")
+                print("  fila=%r opciones=%s wake.json=%s state=%s"
+                      % (row, opts, wake, st))
+                checks += [
+                    ("Funciones: fila del tope con su valor (5 por defecto)",
+                     bool(row) and "| 5" in row),
+                    ("opciones 5, 10, 20 y sin limite; 5 marcada",
+                     [o[0] for o in opts] == ["5", "10", "20", "Sin límite"]
+                     and opts[0][1] is True),
+                    ("elegir 10 lo guarda y lo deja a la extension",
+                     wake == {"wakeMax": 10} and st == 10),
+                ]
+                await js("goBack()")
+                await asyncio.sleep(0.4)
+
                 # interruptor: ofrece aplicar las reglas de bash y lo escribe
                 await js("closeModal && closeModal();"
                          " sheetStack=[]; paintSheet('functions');"
