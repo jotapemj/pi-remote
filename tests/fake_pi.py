@@ -366,6 +366,29 @@ def turn(text, nimg=0):
         out({"type": "agent_end", "messages": [], "willRetry": False})
         out({"type": "agent_settled"})
         return
+    if "sendfile" in text:     # send_file.ts: rutas del cwd (el proyecto)
+        names = ["song.wav", "doc.pdf", "pic.png", "page.html", "gone.mp3"]
+        files = [{"path": os.path.abspath(n), "name": n,
+                  "size": os.path.getsize(n) if os.path.exists(n) else 0}
+                 for n in names]
+        out({"type": "agent_start"})
+        out({"type": "message_start",
+             "message": {"role": "assistant", "content": []}})
+        out({"type": "tool_execution_start", "toolCallId": "csend",
+             "toolName": "send_file", "args": {"paths": names}})
+        time.sleep(0.15)
+        out({"type": "tool_execution_end", "toolCallId": "csend",
+             "toolName": "send_file", "result": {
+                 "content": [{"type": "text", "text": "Shown to the user"}],
+                 "details": {"files": files}}, "isError": False})
+        out({"type": "message_end", "message": {
+            "role": "assistant",
+            "content": [{"type": "toolCall", "id": "csend",
+                         "name": "send_file"}], "usage": USAGE}})
+        say(["Ahí los tienes."], "Ahí los tienes.")
+        out({"type": "agent_end", "messages": [], "willRetry": False})
+        out({"type": "agent_settled"})
+        return
     if "bgwakelater" in text:  # turno normal; luego una tarea lo despierta
         out({"type": "agent_start"})
         say(["Lanzada."], "Lanzada.")

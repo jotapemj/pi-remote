@@ -666,6 +666,20 @@ and is fetched by URL, so the chat history stays light; if
 JPEG thumbnail and the full image is only downloaded when opened. Pillow is
 optional: without it the full image is shown.
 
+The agent can also hand over files. Ask it for one ("send me the MP3", "pass
+me the PDF") and it calls `send_file`, a tool from
+`extensions/send_file.ts`, loaded only while *Send files* is on in
+Functions (off by default). The tool only checks
+the paths; the bridge serves each file from where it is, at
+`/api/dl/<key>` with the token and range requests, and the chat shows it as
+a square card next to the images. A tap opens a tall sheet: audio gets a
+simple player (play, skip 10 s, seek, speed), video plays, a PDF opens in the
+PDF viewer, an image opens full screen, and anything else can be downloaded.
+Only audio, video, PDF and raster images are served inline; every other type
+(HTML, SVG...) is sent as a download, so it never runs in the page. A file
+that was moved or deleted shows struck through. Like the rest of the bridge,
+whoever has the token can fetch these files.
+
 <p align="center">
   <img src="docs/commands.png" width="860"
        alt="The command list on desktop and phone: each command with its description, filtered as you type, over the composer">
@@ -856,6 +870,12 @@ of optional switches, each remembered per browser.
     session is reopened. The tool's description adds a few hundred tokens to
     every request. The setting is stored by the bridge (`askUser` in
     `state.json`) and applies after a restart.
+  - **Send files**: gives the agent instructions and a `send_file` tool to
+    send and show files in the conversation (see *The transcript*). pi
+    remote's own extension (`extensions/send_file.ts`), loaded with `pi -e`
+    only while this is on; off by default. The tool's description adds a
+    little over a hundred tokens to every request. Stored by the bridge
+    (`sendFile` in `state.json`); applies after a restart.
   - **Background tasks**: the agent can start a long command (a build, the
     test suite, flashing a board) without waiting for it, keep working or
     answer you meanwhile, and gets a message when it ends, which starts a turn
@@ -920,6 +940,24 @@ of optional switches, each remembered per browser.
   <img src="docs/askuser-done.png" width="300"
        alt="The same questionnaire answered and opened: each question with its answer, a skipped one in grey">
 </p>
+
+### What pi remote adds to the model
+
+pi starts clean, and pi remote keeps it that way unless asked. It never
+touches the system prompt. Out of the box it adds nothing to what the model
+sees; each of these is a switch in Functions, off until turned on:
+
+- **Ask the user**: one tool, `ask_user`.
+- **Background tasks**: five tools (`bg_run`, `bg_list`, `bg_log`,
+  `bg_wait`, `bg_kill`), and a message in the conversation each time a task
+  ends, which also starts a turn.
+- **Send files**: one tool, `send_file`.
+
+Tool descriptions travel with every request, so each switch costs some
+tokens per turn. Other features ask the model too, but in a separate call
+that never enters the conversation: response suggestions, the summary on
+stop, and auto-naming (only the resulting title is saved, as the session's
+name). Macros expand into your own message, as you wrote them.
 
 ## Security
 

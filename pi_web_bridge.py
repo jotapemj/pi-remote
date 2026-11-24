@@ -1300,10 +1300,22 @@ def img_thumb(key):
     hit = img_get(key)
     if not hit:
         return None
+    data = thumb_jpeg(hit[1])
+    if data is None:
+        return None
+    with IMG_STORE_LOCK:
+        IMG_THUMBS[key] = data
+        while len(IMG_THUMBS) > 400:
+            IMG_THUMBS.popitem(last=False)
+    return data
+
+
+def thumb_jpeg(raw):
+    """JPEG de THUMB_PX el lado corto; None sin Pillow o si no es imagen."""
     try:
         import io
         from PIL import Image
-        im = Image.open(io.BytesIO(hit[1]))
+        im = Image.open(io.BytesIO(raw))
         im.seek(0)                    # un GIF animado: el primer cuadro
         w, h = im.size
         k = THUMB_PX / float(min(w, h) or 1)
@@ -1317,13 +1329,251 @@ def img_thumb(key):
             im = bg
         out = io.BytesIO()
         im.save(out, "JPEG", quality=82, optimize=True)
-        data = out.getvalue()
+        return out.getvalue()
     except Exception:                 # noqa: BLE001 - sin Pillow o raro
         return None
-    with IMG_STORE_LOCK:
-        IMG_THUMBS[key] = data
-        while len(IMG_THUMBS) > 400:
-            IMG_THUMBS.popitem(last=False)
+    return data
+
+
+# Ficheros que el agente pasa al chat (extensions/send_file.ts): la extension
+# solo comprueba rutas; el puente los sirve desde donde estan, por clave, con
+# Range (el audio salta, el PDF carga por partes). Solo token. En linea solo
+# lo que el navegador no ejecuta; lo demas, descarga. Como ask_user: solo
+# con el interruptor (pi viene limpio; nada se inyecta sin pedirlo).
+SEND_EXT = HERE / "extensions" / "send_file.ts"
+
+
+def read_send_file():
+    return read_state().get("sendFile") is True
+
+
+def save_send_file(on):
+    d = read_state()
+    d["sendFile"] = bool(on)
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as fh:
+            json.dump(d, fh, indent=1)
+    except OSError as exc:
+        print("state:", exc, file=sys.stderr)
+FILE_REG = {}                           # clave -> ruta real
+FILE_REG_LOCK = threading.Lock()
+FILE_THUMBS = OrderedDict()             # (clave, mtime) -> jpeg
+FILE_MIME = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
+             ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg",
+             ".wav": "audio/wav", ".flac": "audio/flac", ".weba": "audio/webm",
+             ".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm",
+             ".mov": "video/quicktime", ".pdf": "application/pdf",
+             ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+             ".webp": "image/webp", ".gif": "image/gif"}
+
+
+def file_mime(fp):
+    return FILE_MIME.get(os.path.splitext(fp)[1].lower(),
+                         "application/octet-stream")
+
+
+def file_kind(mime):
+    if mime.startswith("audio/"):
+        return "audio"
+    if mime.startswith("video/"):
+        return "video"
+    if mime == "application/pdf":
+        return "pdf"
+    if IMG_MIME.match(mime):
+        return "image"
+    return "other"
+
+
+def file_card(d):
+    """Una entrada de details.files -> lo que pinta el chat. Registra la
+    ruta (la clave es su hash: estable entre recargas y reinicios)."""
+    if not isinstance(d, dict) or not isinstance(d.get("path"), str):
+        return None
+    fp = os.path.realpath(d["path"])
+    name = str(d.get("name") or os.path.basename(fp))[:200]
+    mime = file_mime(fp)
+    key = hashlib.sha1(os.path.normcase(fp).encode("utf-8")).hexdigest()[:20]
+    card = {"key": key, "name": name, "mime": mime, "kind": file_kind(mime)}
+    if os.path.isfile(fp):
+        card["size"] = os.path.getsize(fp)
+        with FILE_REG_LOCK:
+            FILE_REG[key] = fp
+    else:
+        card["size"] = d.get("size") if isinstance(d.get("size"), int) else 0
+        card["missing"] = True             # borrado o movido desde entonces
+    return card
+
+
+def files_of(name, result):
+    """Las tarjetas de una llamada a send_file (en vivo o del historial)."""
+    if name != "send_file" or not isinstance(result, dict):
+        return []
+    det = result.get("details")
+    fl = det.get("files") if isinstance(det, dict) else None
+    if not isinstance(fl, list):
+        return []
+    return [c for c in map(file_card, fl[:10]) if c]
+
+
+# Metadatos de audio para el reproductor, con stdlib (sin mutagen): WAV por
+# `wave`, MP3 por ID3v2 + cabecera del primer frame, FLAC por STREAMINFO y
+# comentarios Vorbis. Lo demas: solo el formato; el cliente pone el bitrate
+# medio (tamano / duracion).
+MP3_BR = {1: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+          2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]}
+MP3_SR = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000),
+          0: (11025, 12000, 8000)}
+ID3_KEYS = {"TIT2": "title", "TPE1": "artist", "TALB": "album",
+            "TT2": "title", "TP1": "artist", "TAL": "album"}
+
+
+def id3_text(b):
+    if not b:
+        return ""
+    enc, t = b[0], b[1:]
+    codec = {0: "latin-1", 1: "utf-16", 2: "utf-16-be"}.get(enc, "utf-8")
+    try:
+        txt = t.decode(codec)
+    except (UnicodeDecodeError, ValueError):
+        return ""
+    # varios valores van separados por NUL: el primero
+    return next((x.strip() for x in txt.split("\x00") if x.strip()), "")[:200]
+
+
+def mp3_meta(head):
+    out = {}
+    pos = 0
+    if head[:3] == b"ID3" and len(head) >= 10:
+        ver = head[3]
+        size = ((head[6] & 127) << 21 | (head[7] & 127) << 14
+                | (head[8] & 127) << 7 | (head[9] & 127))
+        end = min(len(head), 10 + size)
+        i = 10
+        idl = 3 if ver == 2 else 4
+        while i + idl * 2 + (0 if ver == 2 else 2) <= end:
+            fid = head[i:i + idl].decode("latin-1", "replace")
+            if not fid.strip("\x00") or not fid.isalnum():
+                break
+            if ver == 2:
+                n = int.from_bytes(head[i + 3:i + 6], "big")
+                body = i + 6
+            else:
+                raw = head[i + 4:i + 8]
+                n = (((raw[0] & 127) << 21 | (raw[1] & 127) << 14
+                      | (raw[2] & 127) << 7 | (raw[3] & 127)) if ver >= 4
+                     else int.from_bytes(raw, "big"))
+                body = i + 10
+            if n <= 0 or body + n > len(head):
+                break
+            k = ID3_KEYS.get(fid)
+            if k and k not in out:
+                v = id3_text(head[body:body + n])
+                if v:
+                    out[k] = v
+            i = body + n
+        pos = 10 + size + (10 if head[5] & 0x10 else 0)
+    # primer frame MPEG: bitrate (si no es VBR), frecuencia y canales
+    j = pos
+    lim = min(len(head) - 4, pos + 65536)
+    while j < lim:
+        if head[j] == 0xFF and head[j + 1] & 0xE0 == 0xE0:
+            b1, b2, b3 = head[j + 1], head[j + 2], head[j + 3]
+            ver, layer = (b1 >> 3) & 3, (b1 >> 1) & 3
+            bri, sri = b2 >> 4, (b2 >> 2) & 3
+            if ver != 1 and layer == 1 and 0 < bri < 15 and sri != 3:
+                mono = (b3 >> 6) == 3
+                out["sampleRate"] = MP3_SR[ver][sri]
+                out["channels"] = 1 if mono else 2
+                side = (17 if mono else 32) if ver == 3 else (9 if mono else 17)
+                tag = head[j + 4 + side:j + 8 + side]
+                if tag != b"Xing" and head[j + 36:j + 40] != b"VBRI":
+                    out["bitrate"] = MP3_BR[1 if ver == 3 else 2][bri]
+                break
+        j += 1
+    return out
+
+
+def flac_meta(head):
+    out = {}
+    if head[:4] != b"fLaC":
+        return out
+    i = 4
+    while i + 4 <= len(head):
+        last, kind = head[i] & 0x80, head[i] & 0x7F
+        n = int.from_bytes(head[i + 1:i + 4], "big")
+        d = head[i + 4:i + 4 + n]
+        if kind == 0 and len(d) >= 18:
+            out["sampleRate"] = (d[10] << 12) | (d[11] << 4) | (d[12] >> 4)
+            out["channels"] = ((d[12] >> 1) & 7) + 1
+        elif kind == 4 and len(d) >= 8:
+            try:
+                vl = int.from_bytes(d[:4], "little")
+                k = 4 + vl
+                cnt = int.from_bytes(d[k:k + 4], "little")
+                k += 4
+                for _ in range(min(cnt, 200)):
+                    ln = int.from_bytes(d[k:k + 4], "little")
+                    kv = d[k + 4:k + 4 + ln].decode("utf-8", "replace")
+                    k += 4 + ln
+                    key, _, val = kv.partition("=")
+                    key = {"TITLE": "title", "ARTIST": "artist",
+                           "ALBUM": "album"}.get(key.upper())
+                    if key and val.strip() and key not in out:
+                        out[key] = val.strip()[:200]
+            except (IndexError, ValueError):
+                pass
+        if last:
+            break
+        i += 4 + n
+    return out
+
+
+def audio_meta(fp):
+    ext = os.path.splitext(fp)[1].lower()
+    out = {"format": ext.lstrip(".").upper() or None}
+    try:
+        if ext == ".wav":
+            import wave
+            with wave.open(fp, "rb") as w:
+                sr, ch, sw = w.getframerate(), w.getnchannels(), w.getsampwidth()
+            out.update(sampleRate=sr, channels=ch,
+                       bitrate=round(sr * ch * sw * 8 / 1000))
+        elif ext in (".mp3", ".flac"):
+            with open(fp, "rb") as fh:
+                head = fh.read(1024 * 1024)     # etiquetas + primer frame
+            out.update(mp3_meta(head) if ext == ".mp3" else flac_meta(head))
+    except (OSError, EOFError, ValueError, KeyError, IndexError) as exc:
+        print("audio meta:", exc, file=sys.stderr)
+    return out
+
+
+def file_get(key):
+    with FILE_REG_LOCK:
+        fp = FILE_REG.get(key)
+    return fp if fp and os.path.isfile(fp) else None
+
+
+def file_thumb(key):
+    """Miniatura JPEG de una imagen enviada (Pillow); None si no se puede."""
+    fp = file_get(key)
+    if not fp:
+        return None
+    try:
+        ck = (key, os.path.getmtime(fp))
+        with FILE_REG_LOCK:
+            if ck in FILE_THUMBS:
+                return FILE_THUMBS[ck]
+        if os.path.getsize(fp) > IMG_BIG_MAX:
+            return None
+        with open(fp, "rb") as fh:
+            data = thumb_jpeg(fh.read())
+    except OSError:
+        return None
+    if data:
+        with FILE_REG_LOCK:
+            FILE_THUMBS[ck] = data
+            while len(FILE_THUMBS) > 200:
+                FILE_THUMBS.popitem(last=False)
     return data
 
 
@@ -3868,6 +4118,7 @@ class Bridge:
             "update": None,           # release mas nueva que la que corre
             # ask_user: lo pedido (state.json) y lo que el pi vivo cargo
             "askUser": read_ask_user(), "askUserLive": False,
+            "sendFile": read_send_file(), "sendFileLive": False,
             # ficheros cambiados en el repo del proyecto; None = no es repo
             "changes": None,
             # tareas en segundo plano: interruptor, si el pi vivo la cargo, y
@@ -3982,6 +4233,9 @@ class Bridge:
         bgx = read_bg_tasks() and BG_EXT.is_file()
         if bgx:
             args += ["-e", str(BG_EXT)]
+        sfx = read_send_file() and SEND_EXT.is_file()
+        if sfx:                         # pasar ficheros al chat
+            args += ["-e", str(SEND_EXT)]
         try:
             self.proc = subprocess.Popen(
                 args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=cwd,
@@ -4001,6 +4255,7 @@ class Bridge:
                           context=None, sessionName=None, waiting=False,
                           recent=remember(cwd), loading=True,
                           askUserLive=ask, changes=None, bgTasksLive=bgx,
+                          sendFileLive=sfx,
                           bg=bg_list(cwd, None))
         self.refresh_proj_state()
         self.refresh_changes()
@@ -4461,6 +4716,9 @@ class Bridge:
                     tid = bg_task_id(item.get("name"), ev.get("result"))
                     if tid:                  # la fila sigue a su tarea
                         fields["bgTask"] = tid
+                    fl = files_of(item.get("name"), ev.get("result"))
+                    if fl:                   # send_file: tarjetas en el chat
+                        fields["files"] = fl
                     self.patch(item, **fields)
                     break
             self.state["tool"] = None
@@ -4986,6 +5244,9 @@ class Bridge:
                     tid = bg_task_id(m.get("toolName"), m)
                     if tid:
                         item["bgTask"] = tid
+                    fl = files_of(m.get("toolName"), m)
+                    if fl:
+                        item["files"] = fl
                 else:                       # result without its call in range
                     it = {"kind": "tool", "name": m.get("toolName"),
                           "status": status, "output": out, "t": stamp}
@@ -5193,6 +5454,13 @@ class Bridge:
             self.push_state()
             self.emit({"type": "rpc", "command": t,
                        "data": {"id": msg.get("id"), "error": err}})
+            return
+
+        if t == "send_file_set":
+            on = msg.get("on") is True
+            save_send_file(on)
+            self.state["sendFile"] = on
+            self.push_state()
             return
 
         if t == "ask_user_set":
@@ -6413,6 +6681,38 @@ async def big_image(key: str, token: str = Query(""), thumb: int = Query(0)):
     # la clave es el hash del contenido: no cambia nunca
     return Response(raw, media_type=mime,
                     headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/api/dl/{key}")
+async def sent_file(key: str, token: str = Query(""), dl: int = Query(0),
+                    thumb: int = Query(0), meta: int = Query(0)):
+    """Un fichero que el agente paso al chat (send_file). FileResponse
+    atiende Range. En linea solo audio, video, PDF e imagen raster; el resto
+    (HTML, SVG...) como descarga, para que nunca corra en este origen."""
+    if not good_token(token):
+        return JSONResponse({"error": "bad token"}, status_code=403)
+    fp = file_get(key) if re.fullmatch(r"[0-9a-f]{20}", key) else None
+    if not fp:
+        return Response(status_code=404)
+    if meta:                    # el reproductor: formato, bitrate, etiquetas
+        if file_kind(file_mime(fp)) != "audio":
+            return JSONResponse({})
+        return JSONResponse(await asyncio.to_thread(audio_meta, fp),
+                            headers={"Cache-Control": "no-store"})
+    if thumb:
+        small = await asyncio.to_thread(file_thumb, key)
+        if small:
+            return Response(small, media_type="image/jpeg",
+                            headers={"Cache-Control": "private, max-age=3600"})
+    mime = file_mime(fp)
+    inline = not dl and file_kind(mime) != "other"
+    return FileResponse(
+        fp, media_type=mime if inline else "application/octet-stream",
+        filename=os.path.basename(fp),
+        content_disposition_type="inline" if inline else "attachment",
+        headers={"Cache-Control": "no-store",
+                 "Content-Security-Policy": "default-src 'none'",
+                 "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/api/trash")

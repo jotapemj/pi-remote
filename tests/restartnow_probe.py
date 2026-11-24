@@ -39,9 +39,10 @@ BOX = """(() => {
 
 def static():
     # los 9 dialogos de confirmacion que avisan del reinicio
-    # menos los interruptores: ask_user (1) y tareas en segundo plano (2:
-    # encender y apagar), que tambien avisan del reinicio pero no son guardar
-    n = len(re.findall(r"restart: true\}", SRC)) - 3
+    # menos los interruptores: ask_user (1), enviar ficheros (1) y tareas en
+    # segundo plano (2: encender y apagar), que tambien avisan del reinicio
+    # pero no son guardar
+    n = len(re.findall(r"restart: true\}", SRC)) - 4
     return [("los 9 dialogos 'aplica al reiniciar' llevan restart", n == 9)]
 
 

@@ -883,6 +883,75 @@ html.hide-think .think-turn{display:none}
 .fsize{flex:none; font:400 11px/1 var(--mono); color:var(--faint);
   font-variant-numeric:tabular-nums}
 .fbar{display:flex; justify-content:flex-end; margin:-2px 0 8px}
+/* fichero enviado (send_file): cuadrado como las miniaturas */
+.ftile{width:120px; height:120px; border-radius:12px; flex:none;
+  background:var(--raise); border:1px solid var(--rule); color:var(--ink);
+  display:flex; flex-direction:column; align-items:flex-start;
+  justify-content:space-between; padding:10px; cursor:pointer; text-align:left;
+  font:inherit; overflow:hidden}
+.ftile .ftop{display:flex; align-items:center; gap:6px; width:100%}
+.ftile .fi{width:26px; height:26px; color:var(--amber)}
+.ftile.k-pdf .fi{color:var(--coral)}
+.ftile.k-audio .fi, .ftile.k-video .fi{color:var(--mint)}
+.ftile .fext{font:600 10px/1 var(--mono); letter-spacing:.06em;
+  color:var(--faint)}
+.ftile .fname{font:500 12px/1.3 var(--sans); width:100%; overflow:hidden;
+  display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
+  word-break:break-word}
+.ftile .fsize{font:400 11px/1 var(--mono); color:var(--faint);
+  font-variant-numeric:tabular-nums}
+.ftile.gone{opacity:.55}
+.ftile.gone .fname{text-decoration:line-through}
+/* boton con marco y fondo de la hoja: descargar (solo icono) y velocidad */
+.achip{display:inline-flex; align-items:center; justify-content:center;
+  height:34px; min-width:34px; padding:0 12px; border-radius:999px;
+  background:var(--surface); border:1px solid var(--rule); color:var(--ink);
+  cursor:pointer; text-decoration:none; flex:none;
+  font:600 13px/1 var(--sans); font-variant-numeric:tabular-nums}
+.fbar .fdl{padding:0}
+.achip .i{width:18px; height:18px}
+#sheet.tallh .card{height:92vh; max-height:92vh}
+/* el titulo es un nombre de fichero: tal cual, sin versalitas */
+#sheet.tallh #sheetTitle{text-transform:none; letter-spacing:0}
+.fvideo{width:100%; max-height:70vh; border-radius:10px; background:#000}
+.fnone{display:flex; flex-direction:column; align-items:center; gap:10px;
+  padding:40px 0; color:var(--dim); font:400 13px var(--sans)}
+.fnone .fi{width:48px; height:48px; color:var(--faint)}
+/* reproductor de audio de la hoja */
+/* arriba caratula y datos; abajo, al alcance del pulgar, barra y mandos */
+.aplayer{flex:1; display:flex; flex-direction:column; width:100%;
+  padding:0 0 calc(22px + env(safe-area-inset-bottom))}
+.atop{flex:1; min-height:0; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:6px; padding:8px 4px}
+.acover{width:min(56vw, 220px); aspect-ratio:1; border-radius:18px;
+  background:var(--raise); border:1px solid var(--rule); display:flex;
+  align-items:center; justify-content:center; color:var(--mint);
+  margin-bottom:10px}
+.acover .i{width:42%; height:42%}
+.aname{font:600 15px/1.35 var(--sans); color:var(--ink); text-align:center;
+  max-width:100%; overflow-wrap:anywhere}
+.aart{font:400 13px/1.35 var(--sans); color:var(--dim); text-align:center}
+.aart, .atech{display:flex; flex-direction:column; gap:2px}
+.atech{font:400 12px/1.35 var(--sans); color:var(--faint); text-align:center;
+  font-variant-numeric:tabular-nums}
+.aart:empty, .atech:empty{display:none}
+.abot{width:100%; max-width:560px; margin:0 auto; display:flex;
+  flex-direction:column; gap:14px}
+.aseekrow{display:flex; align-items:flex-start; gap:12px}
+.aseekw{flex:1; min-width:0; display:flex; flex-direction:column; gap:6px}
+.aseek{width:100%; accent-color:var(--amber); margin:0}
+.atimes{display:flex; justify-content:space-between;
+  font:500 12px/1 var(--sans); color:var(--dim);
+  font-variant-numeric:tabular-nums}
+.aseekrow .aspeed{align-self:flex-start; margin-top:-8px}
+.actl{display:flex; align-items:center; justify-content:center; gap:26px}
+.actl button{background:none; border:none; color:var(--ink); cursor:pointer;
+  font:600 15px/1 var(--sans); font-variant-numeric:tabular-nums;
+  padding:10px}
+.actl .aplay{width:64px; height:64px; border-radius:50%;
+  background:var(--amber); color:var(--panel); display:flex;
+  align-items:center; justify-content:center; padding:0}
+.actl .aplay .i{width:30px; height:30px}
 .fbar button{background:var(--raise); border:1px solid var(--rule);
   border-radius:8px; color:var(--ink); padding:7px 11px; cursor:pointer;
   font:500 12px/1 var(--sans)}
@@ -3028,6 +3097,13 @@ const ICONS = {
   pen:"M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z",
   check:"M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
   play:"M10 8.64L15.27 12 10 15.36V8.64M8 5v14l11-7L8 5z",
+  playF:"M8 5v14l11-7z",
+  pauseF:"M6 19h4V5H6v14zm8-14v14h4V5h-4z",
+  music:"M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z",
+  movie:"M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z",
+  pdf:"M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8.5 7.5c0 .83-.67 1.5-1.5 1.5H9v2H7.5V7H10c.83 0 1.5.67 1.5 1.5v1zm5 2c0 .83-.67 1.5-1.5 1.5h-2.5V7H15c.83 0 1.5.67 1.5 1.5v3zm4-3H19v1h1.5V11H19v2h-1.5V7h3v1.5zM9 9.5h1v-1H9v1zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm10 5.5h1v-3h-1v3z",
+  fileDoc:"M6 2c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6H6zm7 7V3.5L18.5 9H13z",
+  download:"M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z",
   stopsq:"M7 7h10v10H7z",
   lang:"M12.87 15.07l-2.54-2.51.03-.03c1.74-1.94 2.98-4.17 3.71-6.53H17V4h-7V2H8v2H1v1.99h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z",
   close:"M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
@@ -3095,6 +3171,7 @@ const ico = (k, cls) => ICONS[k]
   : "";
 function toolIcon(name){
   const t = (name || "").toLowerCase();
+  if(t === "send_file") return "fileDoc";
   if(/bash|shell|command|exec|terminal|run/.test(t)) return "terminal";
   if(/read|cat|view|fetch|get/.test(t)) return "read";
   if(/edit|write|patch|replace|create|apply/.test(t)) return "edit";
@@ -3940,9 +4017,10 @@ const baseName = p => String(p).split(/[\\/]/).pop();
 /* "Penso durante 1 minuto, ejecuto 8 comandos, leyo x.py, edito y.py +4 -1" */
 function groupLabel(items){
   let secs = 0, cmds = 0, add = 0, rem = 0, thinks = 0;
-  const reads = new Set(), edits = new Set();
+  const reads = new Set(), edits = new Set(), sent = new Set();
   for(const it of items){
     if(it.kind === "thinking"){ secs += +it.secs || 0; if(!it.streaming) thinks++; continue; }
+    if(it.name === "send_file"){ sentNames(it).forEach(n => sent.add(n)); continue; }
     const a = it.args || {}, path = a.path || a.filePath || a.file_path;
     const k = toolIcon(it.name);
     if(k === "read" && path) reads.add(baseName(path));
@@ -3970,6 +4048,7 @@ function groupLabel(items){
                                      : T("ranMany").replace("{n}", cmds)});
   if(reads.size) put("readOne", "readMany", reads);
   if(edits.size) put("editOne", "editMany", edits);
+  if(sent.size) put("sentOne", "sentMany", sent);
   // razonamiento suelto sin segundos (historial viejo): el rotulo de siempre
   if(showThink && !parts.length) parts.push({t: T("reasoning")});
   if(!parts.length) return {text: "", html: "", add, rem};
@@ -4025,17 +4104,22 @@ function paintGroup(group){
   const ims = items.filter(it => it.kind === "tool" && it.images)
     .flatMap(it => it.images.filter(im =>
       /^image\/(png|jpe?g|webp|gif)$/.test(im.mimeType || "")));
-  const ikey = ims.map(im => im.url || (im.data || "").length).join(",");
+  // y los ficheros que paso (send_file): cuadrados junto a las imagenes
+  const fls = items.filter(it => it.kind === "tool" && it.files)
+    .flatMap(it => it.files);
+  const ikey = ims.map(im => im.url || (im.data || "").length).join(",")
+    + "|" + fls.map(f => f.key + (f.missing ? "x" : "")).join(",");
   if(group.__imgKey !== ikey){
     group.__imgKey = ikey;
     let strip = group.querySelector(":scope > .gimgs");
-    if(!ims.length){ if(strip) strip.remove(); }
+    if(!ims.length && !fls.length){ if(strip) strip.remove(); }
     else {
       if(!strip){
         strip = document.createElement("div"); strip.className = "gimgs";
         group.appendChild(strip);
       }
-      strip.innerHTML = ims.map(im => imgTag(im, "tim")).join("");
+      strip.innerHTML = ims.map(im => imgTag(im, "tim")).join("")
+        + fls.map(fileTile).join("");
     }
   }
   // solo razonamiento y oculto: nada que contar, la fila sobra
@@ -4421,6 +4505,8 @@ feed.addEventListener("click", e=>{
   const tim = e.target.closest(".tim, .uimgs img");
   if(tim){ e.stopPropagation(); openLightbox(tim.dataset.full || tim.src);
            return; }
+  const ft = e.target.closest(".ftile");
+  if(ft){ e.stopPropagation(); openSent(ft.dataset.fkey); return; }
   const uf = e.target.closest(".ufold");
   if(uf){ foldToggle(uf.closest(".blk-you")); return; }
   const gh = e.target.closest(".ghead");
@@ -7071,7 +7157,7 @@ const STR = {
       compactQ:"Compact the context now?",
       compactB:"The conversation gets summarised. It cannot be undone.",
       clearqQ:"Drop the queued messages?",
-      restartQ:"Restart pi remote now?", restartNow:"Restart now", recommended:"Recommended", quizOther:"Something else", quizSkip:"Skip", quizSend:"Send", quizSkipped:"skipped", askUser:"Ask the user", askUserWarn:"The agent gets a tool to ask multiple-choice questions when a decision depends on a preference. Its description adds a few hundred tokens to every request. Applies after restarting pi remote.",
+      restartQ:"Restart pi remote now?", restartNow:"Restart now", recommended:"Recommended", quizOther:"Something else", quizSkip:"Skip", quizSend:"Send", quizSkipped:"skipped", sendFile:"Send files", sendFileWarn:"This feature gives the agent instructions and a tool to send and show files in the conversation.", askUser:"Ask the user", askUserWarn:"The agent gets a tool to ask multiple-choice questions when a decision depends on a preference. Its description adds a few hundred tokens to every request. Applies after restarting pi remote.",
       typeAnswer:"type an answer", answered:"answered", askExpired:"closed without an answer", pkgMissing:"configured but not installed: pi loads nothing from it", instructions:"Instructions", notCreated:"not created", alsoLoaded:"Also loaded", editLbl:"Edit", deleteInstrQ:"Delete {name}?", deleteInstrB:"The file is deleted for good. Changes apply after restarting pi remote.", restartBusyQ:"The agent is busy", aggrAbort:"Aggressive abort", aggrAbortWarn:"When a stopped turn does not end within a few seconds, pi remote kills the processes started by the running tool. This frees an agent stuck on a hung or buggy tool that ignores the stop.", activate:"Activate", restartBusyB:"pi is still working on a turn. Wait for it to finish and restart then, or restart now: the turn and any command it started are cut off.", restartAnyway:"Restart anyway", waitLbl:"Wait", tools:"tool",
       fold:"collapse",
       thinking:"Thinking\u2026", thoughtFor:"Thought for {n} {u}",
@@ -7157,7 +7243,7 @@ const STR = {
       motion_fade:"Fade", motion_instant:"Instant", image:"Image", camera:"Camera",
       output:"output", noOutput:"no output", command:"command",
       pasted:"Pasted text {n} lines", prefilling:"prefilling",
-      ranOne:"ran 1 command", ranMany:"ran {n} commands", readOne:"read {f}", readMany:"read {n} files", editOne:"edited {f}", editMany:"edited {n} files",
+      ranOne:"ran 1 command", ranMany:"ran {n} commands", sentOne:"sent {f}", sentMany:"sent {n} files", fileGone:"No longer on disk", fileDl:"Download", fileNoView:"No preview for this type", aMono:"mono", aStereo:"stereo", readOne:"read {f}", readMany:"read {n} files", editOne:"edited {f}", editMany:"edited {n} files",
       statsTitle:"Response stats", stGen:"Generation", stPrompt:"Prompt",
       stCache:"Cached", tokTip:"Turn tokens: ↑ prompt read, ↓ generated, R from cache", bgWaitRow:"Waiting for task #{id} (up to {s} s)", bgLogRow:"Read the output of task #{id}", bgListRow:"Checked the background tasks", bgKillRow:"Stopped task #{id}", bgExec:"Running", bgBg:"In the background", bgRun1:"1 task running", bgRunN:"{n} tasks running", bgRunSec:"Running", bgDoneSec:"Finished {n}", bgNone:"No background tasks in this project.", bgTasks:"Background tasks", bgTasksWarn:"The agent gets tools to start long commands (builds, tests, flashing) without waiting for them, check on them and stop them, and is told when they end. Their descriptions add a few hundred tokens to every request. Applies after restarting pi remote.", bgPermCovered:"pi-permission-system checks these commands with your bash rules.", bgPermOffer:"pi-permission-system is installed, but it does not know that bg_run runs commands, so your bash rules would not apply to it.", bgPermAdd:"Apply the bash rules to background tasks (adds bg_run to its shellTools)", bgPermManual:"pi-permission-system's config has comments and is not edited automatically. Add \"shellTools\": {\"bg_run\": {\"commandArgument\": \"command\"}} to it so the bash rules apply. Meanwhile, every background command asks first.", bgPermNone:"With no permissions extension installed, every background command asks for confirmation first.", bgStop:"Stop", bgStopQ:"Stop task #{id}?", bgRunning:"running \u00b7 {t}", bgDoneS:"finished", bgFailedS:"failed (exit {code})", bgKilledS:"stopped", bgTaskN:"Task #{id}", bgDesc:"Description", bgCmd:"Command", bgOut:"Output", bgWake:"Successive background tasks", bgWakeNone:"No limit", connectDevice:"Connect device", pairWarn:"pi remote will open on the device that scans this QR code. The device will have access to this PC and will be able to run commands on it.", pairWaiting:"Waiting for the host to approve", pairCheck:"Check code: {d}", pairDenied:"The host did not approve the connection.", pairExpired:"The request expired without an answer. Scan a new code.", pairInvalid:"This QR code was already used or has expired. Generate a new one on the PC.", pairNoHost:"No pi remote window is open on the PC to approve the connection.", pairNetErr:"Could not reach the PC.", pairAskT:"Connect a device?", pairAskB:"{device} from {ip} wants to connect. It will have access to this PC and will be able to run commands on it. Approve only if the device shows this code:", pairAllow:"Allow", pairDeny:"Deny", pairUnknown:"A device", pairOk:"Device connected.", pairLan:"Local network", pairNone:"No Tailscale or local network address found on this PC.", pairFail:"Could not load the QR code.", bgNoOut:"No output yet.", zoomIn:"Zoom in", zoomOut:"Zoom out", zoomReset:"Fit to width", pdfPages:"{n} pages", pdfFail:"Could not open this PDF.", worktrees:"Worktrees", newWorktree:"New worktree", branchName:"Branch (new or existing)", create:"Create", wtOpen:"open", wtMain:"main", wtDetached:"(detached)", wtRemove:"Remove worktree", wtRemoveQ:"Remove the {name} worktree?", wtRemoveB:"Its folder is deleted; the branch stays. git refuses if it has uncommitted changes.", sessTree:"Session tree", treeHint:"Every branch of this conversation. Dimmed messages belong to branches left behind; tap one of your messages on the active branch to fork from it.", treeBranch:"Branch", treeYou:"Your message", treeAgent:"Reply", files:"Files", emptyDir:"Empty folder.", emptyFile:"Empty file.", insertPath:"Add path to message", moreEntries:"{n} more not shown.", fileTruncated:"Only the first 5,000 lines are shown.", changes:"Changes", gitLoading:"Reading the repository\u2026", notRepo:"This folder is not in a git repository.", noChanges:"No changes.", binaryFile:"Binary file: no text diff.", bigFile:"File too large to show.", diffTruncated:"Diff cut off: it is too long to show whole.", stReason:"Reasoning", stTotal:"Total", stCost:"Cost",
       tps:"tok/s", tks:"tokens"},
@@ -7232,7 +7318,7 @@ const STR = {
       compactQ:"\u00bfCompactar el contexto ahora?",
       compactB:"La conversaci\u00f3n se resume. No se puede deshacer.",
       clearqQ:"\u00bfDescartar los mensajes en cola?",
-      restartQ:"\u00bfReiniciar pi remote ahora?", restartNow:"Reiniciar ahora", recommended:"Recomendado", quizOther:"Otra cosa", quizSkip:"Omitir", quizSend:"Enviar", quizSkipped:"omitida", askUser:"Preguntar al usuario", askUserWarn:"El agente recibe una herramienta para hacer preguntas con opciones cuando una decisión depende de una preferencia. Su descripción añade unos cientos de tokens a cada petición. Se aplica al reiniciar pi remote.",
+      restartQ:"\u00bfReiniciar pi remote ahora?", restartNow:"Reiniciar ahora", recommended:"Recomendado", quizOther:"Otra cosa", quizSkip:"Omitir", quizSend:"Enviar", quizSkipped:"omitida", sendFile:"Enviar ficheros", sendFileWarn:"Esta funci\u00f3n da instrucciones y una herramienta al agente para poder enviar y visualizar ficheros en la conversaci\u00f3n.", askUser:"Preguntar al usuario", askUserWarn:"El agente recibe una herramienta para hacer preguntas con opciones cuando una decisión depende de una preferencia. Su descripción añade unos cientos de tokens a cada petición. Se aplica al reiniciar pi remote.",
       typeAnswer:"escribir respuesta", answered:"respondido", askExpired:"cerrada sin respuesta", pkgMissing:"configurado pero no instalado: pi no carga nada de \u00e9l", instructions:"Instrucciones", notCreated:"no creado", alsoLoaded:"Tambi\u00e9n se cargan", editLbl:"Editar", deleteInstrQ:"\u00bfEliminar {name}?", deleteInstrB:"El fichero se borra definitivamente. Los cambios se aplican al reiniciar pi remote.", restartBusyQ:"El agente est\u00e1 ocupado", aggrAbort:"Abort agresivo", aggrAbortWarn:"Si un turno detenido no termina en unos segundos, pi remote mata los procesos que lanz\u00f3 la herramienta en curso. As\u00ed se libera un agente atascado en una herramienta colgada o con fallos que ignora la orden de parar.", activate:"Activar", restartBusyB:"pi sigue trabajando en un turno. Espera a que termine y reinicia entonces, o reinicia ya: el turno y cualquier comando que haya lanzado se cortan.", restartAnyway:"Reiniciar igualmente", waitLbl:"Esperar",
       tools:"herramienta", fold:"plegar", output:"salida", noOutput:"sin salida",
       command:"comando", pasted:"Texto pegado {n} líneas", prefilling:"prefilling",
@@ -7317,7 +7403,7 @@ const STR = {
       addModel:"Añadir modelo", reasoning:"Razonamiento", modelName:"Nombre del modelo",
       untitled:"Sesión sin título",
       motion_fade:"Fundido", motion_instant:"Directo", image:"Imagen", camera:"Cámara",
-      ranOne:"ejecutó 1 comando", ranMany:"ejecutó {n} comandos", readOne:"leyó {f}", readMany:"leyó {n} ficheros", editOne:"editó {f}", editMany:"editó {n} ficheros",
+      ranOne:"ejecutó 1 comando", ranMany:"ejecutó {n} comandos", sentOne:"envi\u00f3 {f}", sentMany:"envi\u00f3 {n} ficheros", fileGone:"Ya no est\u00e1 en el disco", fileDl:"Descargar", fileNoView:"Sin vista previa para este tipo", aMono:"mono", aStereo:"estéreo", readOne:"leyó {f}", readMany:"leyó {n} ficheros", editOne:"editó {f}", editMany:"editó {n} ficheros",
       statsTitle:"Estad\u00edsticas de respuesta", stGen:"Generaci\u00f3n",
       stPrompt:"Prompt", stCache:"En cach\u00e9", tokTip:"Tokens del turno: ↑ prompt le\u00eddo, ↓ generados, R desde cach\u00e9", bgWaitRow:"Esperando a la tarea #{id} (m\u00e1x. {s} s)", bgLogRow:"Ley\u00f3 la salida de la tarea #{id}", bgListRow:"Consult\u00f3 las tareas en segundo plano", bgKillRow:"Par\u00f3 la tarea #{id}", bgExec:"Ejecutando", bgBg:"En segundo plano", bgRun1:"1 tarea en ejecuci\u00f3n", bgRunN:"{n} tareas en ejecuci\u00f3n", bgRunSec:"En ejecuci\u00f3n", bgDoneSec:"Finalizadas {n}", bgNone:"No hay tareas en segundo plano en este proyecto.", bgTasks:"Tareas en segundo plano", bgTasksWarn:"El agente recibe herramientas para lanzar comandos largos (compilaciones, tests, flasheos) sin esperarlos, consultarlos y pararlos, y recibe un aviso cuando terminan. Sus descripciones a\u00f1aden unos cientos de tokens a cada petici\u00f3n. Se aplica al reiniciar pi remote.", bgPermCovered:"pi-permission-system revisa estos comandos con las reglas de bash.", bgPermOffer:"pi-permission-system est\u00e1 instalado, pero no sabe que bg_run ejecuta comandos: las reglas de bash no se le aplicar\u00edan.", bgPermAdd:"Aplicar las reglas de bash a las tareas en segundo plano (a\u00f1ade bg_run a su shellTools)", bgPermManual:"La configuraci\u00f3n de pi-permission-system tiene comentarios y no se edita sola. A\u00f1ade \"shellTools\": {\"bg_run\": {\"commandArgument\": \"command\"}} para que se apliquen las reglas de bash. Mientras tanto, cada comando en segundo plano pide confirmaci\u00f3n.", bgPermNone:"Sin una extensi\u00f3n de permisos instalada, cada comando en segundo plano pide confirmaci\u00f3n antes.", bgStop:"Parar", bgStopQ:"\u00bfParar la tarea #{id}?", bgRunning:"en marcha \u00b7 {t}", bgDoneS:"terminada", bgFailedS:"fall\u00f3 (c\u00f3digo {code})", bgKilledS:"parada", bgTaskN:"Tarea #{id}", bgDesc:"Descripción", bgCmd:"Comando", bgOut:"Salida", bgWake:"Tareas sucesivas en segundo plano", bgWakeNone:"Sin l\u00edmite", connectDevice:"Conectar dispositivo", pairWarn:"Pi remote se abrir\u00e1 en el dispositivo que escanee este c\u00f3digo QR. El dispositivo tendr\u00e1 acceso al PC y podr\u00e1 ejecutar comandos en \u00e9l.", pairWaiting:"Esperando aprobaci\u00f3n del host", pairCheck:"C\u00f3digo de comprobaci\u00f3n: {d}", pairDenied:"El host no aprob\u00f3 la conexi\u00f3n.", pairExpired:"La solicitud caduc\u00f3 sin respuesta. Escanea un c\u00f3digo nuevo.", pairInvalid:"Este c\u00f3digo QR ya se us\u00f3 o caduc\u00f3. Genera uno nuevo en el PC.", pairNoHost:"En el PC no hay ninguna ventana de pi remote abierta para aprobar la conexi\u00f3n.", pairNetErr:"No se pudo contactar con el PC.", pairAskT:"\u00bfConectar un dispositivo?", pairAskB:"{device} desde {ip} quiere conectarse. Tendr\u00e1 acceso a este PC y podr\u00e1 ejecutar comandos en \u00e9l. Aprobar solo si el dispositivo muestra este c\u00f3digo:", pairAllow:"Permitir", pairDeny:"Denegar", pairUnknown:"Un dispositivo", pairOk:"Dispositivo conectado.", pairLan:"Red local", pairNone:"No se encontr\u00f3 ninguna direcci\u00f3n de Tailscale ni de red local en este PC.", pairFail:"No se pudo cargar el c\u00f3digo QR.", bgNoOut:"A\u00fan sin salida.", zoomIn:"Acercar", zoomOut:"Alejar", zoomReset:"Ajustar al ancho", pdfPages:"{n} p\u00e1ginas", pdfFail:"No se pudo abrir este PDF.", worktrees:"Worktrees", newWorktree:"Worktree nuevo", branchName:"Rama (nueva o existente)", create:"Crear", wtOpen:"abierto", wtMain:"principal", wtDetached:"(sin rama)", wtRemove:"Quitar worktree", wtRemoveQ:"\u00bfQuitar el worktree {name}?", wtRemoveB:"Se borra su carpeta; la rama se queda. git se niega si tiene cambios sin commitear.", sessTree:"\u00c1rbol de la sesi\u00f3n", treeHint:"Todas las ramas de esta conversaci\u00f3n. Lo atenuado son ramas que se dejaron; tocar un mensaje propio de la rama activa ramifica desde \u00e9l.", treeBranch:"Rama", treeYou:"Mensaje propio", treeAgent:"Respuesta", files:"Ficheros", emptyDir:"Carpeta vac\u00eda.", emptyFile:"Fichero vac\u00edo.", insertPath:"A\u00f1adir ruta al mensaje", moreEntries:"{n} m\u00e1s sin mostrar.", fileTruncated:"Solo se muestran las primeras 5.000 l\u00edneas.", changes:"Cambios", gitLoading:"Leyendo el repositorio\u2026", notRepo:"Esta carpeta no est\u00e1 en un repositorio git.", noChanges:"Sin cambios.", binaryFile:"Fichero binario: sin diff de texto.", bigFile:"Fichero demasiado grande para mostrarlo.", diffTruncated:"Diff recortado: es demasiado largo para mostrarlo entero.", stReason:"Razonamiento",
       stTotal:"Total", stCost:"Coste", tps:"tok/s", tks:"tokens"},
@@ -7393,7 +7479,7 @@ const STR = {
       compactQ:"Kontext jetzt kompaktieren?",
       compactB:"Das Gespr\u00e4ch wird zusammengefasst. Das l\u00e4sst sich nicht r\u00fcckg\u00e4ngig machen.",
       clearqQ:"Nachrichten in der Warteschlange verwerfen?",
-      restartQ:"pi remote jetzt neu starten?", restartNow:"Jetzt neu starten", recommended:"Empfohlen", quizOther:"Etwas anderes", quizSkip:"Überspringen", quizSend:"Senden", quizSkipped:"übersprungen", askUser:"Nutzer fragen", askUserWarn:"Der Agent erhält ein Werkzeug, um Auswahlfragen zu stellen, wenn eine Entscheidung von einer Vorliebe abhängt. Seine Beschreibung fügt jeder Anfrage einige hundert Tokens hinzu. Wird nach dem Neustart von pi remote wirksam.",
+      restartQ:"pi remote jetzt neu starten?", restartNow:"Jetzt neu starten", recommended:"Empfohlen", quizOther:"Etwas anderes", quizSkip:"Überspringen", quizSend:"Senden", quizSkipped:"übersprungen", sendFile:"Dateien senden", sendFileWarn:"Diese Funktion gibt dem Agenten Anweisungen und ein Werkzeug, um Dateien im Gespr\u00e4ch zu senden und anzuzeigen.", askUser:"Nutzer fragen", askUserWarn:"Der Agent erhält ein Werkzeug, um Auswahlfragen zu stellen, wenn eine Entscheidung von einer Vorliebe abhängt. Seine Beschreibung fügt jeder Anfrage einige hundert Tokens hinzu. Wird nach dem Neustart von pi remote wirksam.",
       typeAnswer:"Antwort eingeben", answered:"beantwortet", askExpired:"ohne Antwort geschlossen", pkgMissing:"konfiguriert, aber nicht installiert: pi l\u00e4dt nichts daraus", instructions:"Anweisungen", notCreated:"nicht erstellt", alsoLoaded:"Ebenfalls geladen", editLbl:"Bearbeiten", deleteInstrQ:"{name} l\u00f6schen?", deleteInstrB:"Die Datei wird endg\u00fcltig gel\u00f6scht. \u00c4nderungen gelten nach dem Neustart von pi remote.", restartBusyQ:"Der Agent ist besch\u00e4ftigt", aggrAbort:"Aggressiver Abbruch", aggrAbortWarn:"Wenn ein gestoppter Vorgang nicht innerhalb weniger Sekunden endet, beendet pi remote die Prozesse, die das laufende Werkzeug gestartet hat. So wird ein Agent frei, der an einem h\u00e4ngenden oder fehlerhaften Werkzeug festh\u00e4ngt, das das Stoppen ignoriert.", activate:"Aktivieren", restartBusyB:"pi arbeitet noch an einem Vorgang. Warte, bis er fertig ist, und starte dann neu, oder starte jetzt neu: der Vorgang und alle gestarteten Befehle werden abgebrochen.", restartAnyway:"Trotzdem neu starten", waitLbl:"Warten",
       tools:"Werkzeug", fold:"einklappen", output:"Ausgabe",
       noOutput:"keine Ausgabe", command:"Befehl",
@@ -7480,7 +7566,7 @@ const STR = {
       addModel:"Modell hinzufügen", reasoning:"Reasoning", modelName:"Modellname",
       untitled:"Unbenannte Sitzung",
       motion_fade:"Einblenden", motion_instant:"Sofort", image:"Bild", camera:"Kamera",
-      ranOne:"1 Befehl ausgeführt", ranMany:"{n} Befehle ausgeführt", readOne:"{f} gelesen", readMany:"{n} Dateien gelesen", editOne:"{f} bearbeitet", editMany:"{n} Dateien bearbeitet",
+      ranOne:"1 Befehl ausgeführt", ranMany:"{n} Befehle ausgeführt", sentOne:"{f} gesendet", sentMany:"{n} Dateien gesendet", fileGone:"Nicht mehr auf der Festplatte", fileDl:"Herunterladen", fileNoView:"Keine Vorschau f\u00fcr diesen Typ", aMono:"Mono", aStereo:"Stereo", readOne:"{f} gelesen", readMany:"{n} Dateien gelesen", editOne:"{f} bearbeitet", editMany:"{n} Dateien bearbeitet",
       statsTitle:"Antwort-Statistik", stGen:"Generierung",
       stPrompt:"Prompt", stCache:"Zwischengespeichert", tokTip:"Tokens der Runde: ↑ Prompt gelesen, ↓ erzeugt, R aus dem Cache", bgWaitRow:"Wartet auf Aufgabe #{id} (max. {s} s)", bgLogRow:"Ausgabe von Aufgabe #{id} gelesen", bgListRow:"Hintergrundaufgaben abgefragt", bgKillRow:"Aufgabe #{id} gestoppt", bgExec:"L\u00e4uft", bgBg:"Im Hintergrund", bgRun1:"1 Aufgabe l\u00e4uft", bgRunN:"{n} Aufgaben laufen", bgRunSec:"Laufend", bgDoneSec:"Beendet {n}", bgNone:"Keine Hintergrundaufgaben in diesem Projekt.", bgTasks:"Hintergrundaufgaben", bgTasksWarn:"Der Agent erh\u00e4lt Werkzeuge, um lange Befehle (Builds, Tests, Flashen) zu starten, ohne darauf zu warten, sie abzufragen und zu stoppen, und wird benachrichtigt, wenn sie enden. Ihre Beschreibungen f\u00fcgen jeder Anfrage einige hundert Tokens hinzu. Wird nach dem Neustart von pi remote wirksam.", bgPermCovered:"pi-permission-system pr\u00fcft diese Befehle mit den Bash-Regeln.", bgPermOffer:"pi-permission-system ist installiert, wei\u00df aber nicht, dass bg_run Befehle ausf\u00fchrt: Die Bash-Regeln w\u00fcrden nicht greifen.", bgPermAdd:"Bash-Regeln auf Hintergrundaufgaben anwenden (f\u00fcgt bg_run zu shellTools hinzu)", bgPermManual:"Die Konfiguration von pi-permission-system enth\u00e4lt Kommentare und wird nicht automatisch bearbeitet. \"shellTools\": {\"bg_run\": {\"commandArgument\": \"command\"}} hinzuf\u00fcgen, damit die Bash-Regeln greifen. Bis dahin fragt jeder Hintergrundbefehl nach.", bgPermNone:"Ohne installierte Berechtigungserweiterung fragt jeder Hintergrundbefehl vorher nach.", bgStop:"Stoppen", bgStopQ:"Aufgabe #{id} stoppen?", bgRunning:"l\u00e4uft \u00b7 {t}", bgDoneS:"fertig", bgFailedS:"fehlgeschlagen (Code {code})", bgKilledS:"gestoppt", bgTaskN:"Aufgabe #{id}", bgDesc:"Beschreibung", bgCmd:"Befehl", bgOut:"Ausgabe", bgWake:"Aufeinanderfolgende Hintergrundaufgaben", bgWakeNone:"Kein Limit", connectDevice:"Ger\u00e4t verbinden", pairWarn:"pi remote \u00f6ffnet sich auf dem Ger\u00e4t, das diesen QR-Code scannt. Das Ger\u00e4t erh\u00e4lt Zugriff auf diesen PC und kann Befehle darauf ausf\u00fchren.", pairWaiting:"Warten auf Freigabe durch den Host", pairCheck:"Pr\u00fcfcode: {d}", pairDenied:"Der Host hat die Verbindung nicht freigegeben.", pairExpired:"Die Anfrage ist ohne Antwort abgelaufen. Einen neuen Code scannen.", pairInvalid:"Dieser QR-Code wurde bereits verwendet oder ist abgelaufen. Auf dem PC einen neuen erzeugen.", pairNoHost:"Auf dem PC ist kein pi-remote-Fenster ge\u00f6ffnet, das die Verbindung freigeben kann.", pairNetErr:"Der PC ist nicht erreichbar.", pairAskT:"Ger\u00e4t verbinden?", pairAskB:"{device} von {ip} m\u00f6chte sich verbinden. Es erh\u00e4lt Zugriff auf diesen PC und kann Befehle darauf ausf\u00fchren. Nur freigeben, wenn das Ger\u00e4t diesen Code zeigt:", pairAllow:"Zulassen", pairDeny:"Ablehnen", pairUnknown:"Ein Gerät", pairOk:"Gerät verbunden.", pairLan:"Lokales Netz", pairNone:"Auf diesem PC wurde keine Tailscale- oder lokale Netzwerkadresse gefunden.", pairFail:"Der QR-Code konnte nicht geladen werden.", bgNoOut:"Noch keine Ausgabe.", zoomIn:"Vergr\u00f6\u00dfern", zoomOut:"Verkleinern", zoomReset:"An Breite anpassen", pdfPages:"{n} Seiten", pdfFail:"Dieses PDF lie\u00df sich nicht \u00f6ffnen.", worktrees:"Worktrees", newWorktree:"Neuer Worktree", branchName:"Branch (neu oder vorhanden)", create:"Erstellen", wtOpen:"offen", wtMain:"Haupt", wtDetached:"(losgel\u00f6st)", wtRemove:"Worktree entfernen", wtRemoveQ:"Worktree {name} entfernen?", wtRemoveB:"Sein Ordner wird gel\u00f6scht; der Branch bleibt. git verweigert es bei nicht committeten \u00c4nderungen.", sessTree:"Sitzungsbaum", treeHint:"Alle Zweige dieser Unterhaltung. Abgeblendet sind verlassene Zweige; eine eigene Nachricht im aktiven Zweig antippen, um davon abzuzweigen.", treeBranch:"Zweig", treeYou:"Eigene Nachricht", treeAgent:"Antwort", files:"Dateien", emptyDir:"Leerer Ordner.", emptyFile:"Leere Datei.", insertPath:"Pfad zur Nachricht hinzuf\u00fcgen", moreEntries:"{n} weitere nicht angezeigt.", fileTruncated:"Nur die ersten 5.000 Zeilen werden angezeigt.", changes:"\u00c4nderungen", gitLoading:"Repository wird gelesen\u2026", notRepo:"Dieser Ordner liegt in keinem Git-Repository.", noChanges:"Keine \u00c4nderungen.", binaryFile:"Bin\u00e4rdatei: kein Text-Diff.", bigFile:"Datei zu gro\u00df f\u00fcr die Anzeige.", diffTruncated:"Diff gek\u00fcrzt: zu lang f\u00fcr die vollst\u00e4ndige Anzeige.",
       stReason:"Gedankengang", stTotal:"Gesamt", stCost:"Kosten",
@@ -7555,7 +7641,7 @@ const STR = {
       compactQ:"Compacter le contexte maintenant ?",
       compactB:"La conversation sera r\u00e9sum\u00e9e. Irr\u00e9versible.",
       clearqQ:"Vider les messages en file d'attente ?",
-      restartQ:"Red\u00e9marrer pi remote maintenant ?", restartNow:"Redémarrer maintenant", recommended:"Recommandé", quizOther:"Autre chose", quizSkip:"Passer", quizSend:"Envoyer", quizSkipped:"passée", askUser:"Interroger l’utilisateur", askUserWarn:"L’agent reçoit un outil pour poser des questions à choix lorsqu’une décision dépend d’une préférence. Sa description ajoute quelques centaines de tokens à chaque requête. S’applique au redémarrage de pi remote.",
+      restartQ:"Red\u00e9marrer pi remote maintenant ?", restartNow:"Redémarrer maintenant", recommended:"Recommandé", quizOther:"Autre chose", quizSkip:"Passer", quizSend:"Envoyer", quizSkipped:"passée", sendFile:"Envoyer des fichiers", sendFileWarn:"Cette fonction donne \u00e0 l\u2019agent des instructions et un outil pour envoyer et afficher des fichiers dans la conversation.", askUser:"Interroger l’utilisateur", askUserWarn:"L’agent reçoit un outil pour poser des questions à choix lorsqu’une décision dépend d’une préférence. Sa description ajoute quelques centaines de tokens à chaque requête. S’applique au redémarrage de pi remote.",
       typeAnswer:"Saisir une r\u00e9ponse", answered:"r\u00e9pondu", askExpired:"ferm\u00e9e sans r\u00e9ponse", pkgMissing:"configur\u00e9 mais non install\u00e9 : pi n\u2019en charge rien", instructions:"Instructions", notCreated:"non cr\u00e9\u00e9", alsoLoaded:"\u00c9galement charg\u00e9s", editLbl:"Modifier", deleteInstrQ:"Supprimer {name} ?", deleteInstrB:"Le fichier est supprim\u00e9 d\u00e9finitivement. Les modifications s\u2019appliquent au red\u00e9marrage de pi remote.", restartBusyQ:"L\u2019agent est occup\u00e9", aggrAbort:"Arr\u00eat agressif", aggrAbortWarn:"Si un tour arr\u00eat\u00e9 ne se termine pas en quelques secondes, pi remote tue les processus lanc\u00e9s par l\u2019outil en cours. Cela lib\u00e8re un agent bloqu\u00e9 sur un outil fig\u00e9 ou d\u00e9faillant qui ignore l\u2019arr\u00eat.", activate:"Activer", restartBusyB:"pi travaille encore sur un tour. Attendez qu\u2019il se termine pour red\u00e9marrer, ou red\u00e9marrez maintenant : le tour et les commandes lanc\u00e9es sont interrompus.", restartAnyway:"Red\u00e9marrer quand m\u00eame", waitLbl:"Attendre",
       tools:"Outil", fold:"replier", output:"sortie",
       noOutput:"aucune sortie", command:"commande",
@@ -7641,7 +7727,7 @@ const STR = {
       addModel:"Ajouter un modèle", reasoning:"Raisonnement", modelName:"Nom du modèle",
       untitled:"Session sans titre",
       motion_fade:"fondu", motion_instant:"instantan\u00e9", image:"image", camera:"caméra",
-      ranOne:"1 commande exécutée", ranMany:"{n} commandes exécutées", readOne:"{f} lu", readMany:"{n} fichiers lus", editOne:"{f} modifié", editMany:"{n} fichiers modifiés",
+      ranOne:"1 commande exécutée", ranMany:"{n} commandes exécutées", sentOne:"{f} envoy\u00e9", sentMany:"{n} fichiers envoy\u00e9s", fileGone:"N'est plus sur le disque", fileDl:"T\u00e9l\u00e9charger", fileNoView:"Pas d'aper\u00e7u pour ce type", aMono:"mono", aStereo:"stéréo", readOne:"{f} lu", readMany:"{n} fichiers lus", editOne:"{f} modifié", editMany:"{n} fichiers modifiés",
       statsTitle:"Statistiques de la r\u00e9ponse", stGen:"G\u00e9n\u00e9ration",
       stPrompt:"Invite", stCache:"Mis en cache", tokTip:"Jetons du tour : ↑ invite lue, ↓ g\u00e9n\u00e9r\u00e9s, R depuis le cache", bgWaitRow:"Attend la t\u00e2che n\u00b0{id} ({s} s max.)", bgLogRow:"A lu la sortie de la t\u00e2che n\u00b0{id}", bgListRow:"A consult\u00e9 les t\u00e2ches en arri\u00e8re-plan", bgKillRow:"A arr\u00eat\u00e9 la t\u00e2che n\u00b0{id}", bgExec:"En cours", bgBg:"En arri\u00e8re-plan", bgRun1:"1 t\u00e2che en cours", bgRunN:"{n} t\u00e2ches en cours", bgRunSec:"En cours", bgDoneSec:"Termin\u00e9es {n}", bgNone:"Aucune t\u00e2che en arri\u00e8re-plan dans ce projet.", bgTasks:"T\u00e2ches en arri\u00e8re-plan", bgTasksWarn:"L\u2019agent re\u00e7oit des outils pour lancer des commandes longues (compilations, tests, flashage) sans les attendre, les consulter et les arr\u00eater, et il est pr\u00e9venu quand elles se terminent. Leurs descriptions ajoutent quelques centaines de tokens \u00e0 chaque requ\u00eate. S\u2019applique au red\u00e9marrage de pi remote.", bgPermCovered:"pi-permission-system contr\u00f4le ces commandes avec les r\u00e8gles bash.", bgPermOffer:"pi-permission-system est install\u00e9, mais il ne sait pas que bg_run ex\u00e9cute des commandes : les r\u00e8gles bash ne s\u2019y appliqueraient pas.", bgPermAdd:"Appliquer les r\u00e8gles bash aux t\u00e2ches en arri\u00e8re-plan (ajoute bg_run \u00e0 shellTools)", bgPermManual:"La configuration de pi-permission-system contient des commentaires et n\u2019est pas modifi\u00e9e automatiquement. Ajouter \"shellTools\": {\"bg_run\": {\"commandArgument\": \"command\"}} pour que les r\u00e8gles bash s\u2019appliquent. En attendant, chaque commande en arri\u00e8re-plan demande une confirmation.", bgPermNone:"Sans extension de permissions install\u00e9e, chaque commande en arri\u00e8re-plan demande une confirmation.", bgStop:"Arr\u00eater", bgStopQ:"Arr\u00eater la t\u00e2che n\u00b0{id} ?", bgRunning:"en cours \u00b7 {t}", bgDoneS:"termin\u00e9e", bgFailedS:"\u00e9chec (code {code})", bgKilledS:"arr\u00eat\u00e9e", bgTaskN:"Tâche n°{id}", bgDesc:"Description", bgCmd:"Commande", bgOut:"Sortie", bgWake:"T\u00e2ches successives en arri\u00e8re-plan", bgWakeNone:"Sans limite", connectDevice:"Connecter un appareil", pairWarn:"pi remote s\u2019ouvrira sur l\u2019appareil qui scanne ce code QR. L\u2019appareil aura acc\u00e8s \u00e0 ce PC et pourra y ex\u00e9cuter des commandes.", pairWaiting:"En attente de l\u2019approbation de l\u2019h\u00f4te", pairCheck:"Code de v\u00e9rification : {d}", pairDenied:"L\u2019h\u00f4te n\u2019a pas approuv\u00e9 la connexion.", pairExpired:"La demande a expir\u00e9 sans r\u00e9ponse. Scanner un nouveau code.", pairInvalid:"Ce code QR a d\u00e9j\u00e0 servi ou a expir\u00e9. En g\u00e9n\u00e9rer un nouveau sur le PC.", pairNoHost:"Aucune fen\u00eatre pi remote n\u2019est ouverte sur le PC pour approuver la connexion.", pairNetErr:"Impossible de joindre le PC.", pairAskT:"Connecter un appareil ?", pairAskB:"{device} depuis {ip} veut se connecter. Il aura acc\u00e8s \u00e0 ce PC et pourra y ex\u00e9cuter des commandes. N\u2019approuver que si l\u2019appareil affiche ce code :", pairAllow:"Autoriser", pairDeny:"Refuser", pairUnknown:"Un appareil", pairOk:"Appareil connecté.", pairLan:"R\u00e9seau local", pairNone:"Aucune adresse Tailscale ni de r\u00e9seau local trouv\u00e9e sur ce PC.", pairFail:"Impossible de charger le code QR.", bgNoOut:"Pas encore de sortie.", zoomIn:"Agrandir", zoomOut:"R\u00e9duire", zoomReset:"Ajuster \u00e0 la largeur", pdfPages:"{n} pages", pdfFail:"Impossible d'ouvrir ce PDF.", worktrees:"Worktrees", newWorktree:"Nouveau worktree", branchName:"Branche (nouvelle ou existante)", create:"Cr\u00e9er", wtOpen:"ouvert", wtMain:"principal", wtDetached:"(d\u00e9tach\u00e9)", wtRemove:"Retirer le worktree", wtRemoveQ:"Retirer le worktree {name} ?", wtRemoveB:"Son dossier est supprim\u00e9 ; la branche reste. git refuse s'il a des modifications non commit\u00e9es.", sessTree:"Arbre de la session", treeHint:"Toutes les branches de cette conversation. En gris\u00e9, les branches abandonn\u00e9es ; toucher un de ses messages sur la branche active cr\u00e9e une branche \u00e0 partir de lui.", treeBranch:"Branche", treeYou:"Message envoy\u00e9", treeAgent:"R\u00e9ponse", files:"Fichiers", emptyDir:"Dossier vide.", emptyFile:"Fichier vide.", insertPath:"Ajouter le chemin au message", moreEntries:"{n} de plus non affich\u00e9s.", fileTruncated:"Seules les 5 000 premi\u00e8res lignes sont affich\u00e9es.", changes:"Modifications", gitLoading:"Lecture du d\u00e9p\u00f4t\u2026", notRepo:"Ce dossier n'est pas dans un d\u00e9p\u00f4t git.", noChanges:"Aucune modification.", binaryFile:"Fichier binaire : pas de diff texte.", bigFile:"Fichier trop volumineux pour \u00eatre affich\u00e9.", diffTruncated:"Diff tronqu\u00e9 : trop long pour \u00eatre affich\u00e9 en entier.",
       stReason:"Raisonnement", stTotal:"Total", stCost:"Co\u00fbt",
@@ -7716,7 +7802,7 @@ const STR = {
       compactQ:"Compactar o contexto agora?",
       compactB:"A conversa ser\u00e1 resumida. N\u00e3o se desfaz.",
       clearqQ:"Descartar as mensagens na fila?",
-      restartQ:"Reiniciar o pi remote agora?", restartNow:"Reiniciar agora", recommended:"Recomendado", quizOther:"Outra coisa", quizSkip:"Omitir", quizSend:"Enviar", quizSkipped:"omitida", askUser:"Perguntar ao utilizador", askUserWarn:"O agente recebe uma ferramenta para fazer perguntas com opções quando uma decisão depende de uma preferência. A sua descrição acrescenta algumas centenas de tokens a cada pedido. Aplica-se ao reiniciar o pi remote.",
+      restartQ:"Reiniciar o pi remote agora?", restartNow:"Reiniciar agora", recommended:"Recomendado", quizOther:"Outra coisa", quizSkip:"Omitir", quizSend:"Enviar", quizSkipped:"omitida", sendFile:"Enviar ficheiros", sendFileWarn:"Esta fun\u00e7\u00e3o d\u00e1 ao agente instru\u00e7\u00f5es e uma ferramenta para enviar e visualizar ficheiros na conversa.", askUser:"Perguntar ao utilizador", askUserWarn:"O agente recebe uma ferramenta para fazer perguntas com opções quando uma decisão depende de uma preferência. A sua descrição acrescenta algumas centenas de tokens a cada pedido. Aplica-se ao reiniciar o pi remote.",
       typeAnswer:"digite a resposta", answered:"respondido", askExpired:"fechada sem resposta", pkgMissing:"configurado mas n\u00e3o instalado: o pi n\u00e3o carrega nada dele", instructions:"Instru\u00e7\u00f5es", notCreated:"n\u00e3o criado", alsoLoaded:"Tamb\u00e9m carregados", editLbl:"Editar", deleteInstrQ:"Eliminar {name}?", deleteInstrB:"O ficheiro \u00e9 apagado definitivamente. As altera\u00e7\u00f5es aplicam-se ao reiniciar o pi remote.", restartBusyQ:"O agente est\u00e1 ocupado", aggrAbort:"Abortar agressivo", aggrAbortWarn:"Se um turno parado n\u00e3o terminar em poucos segundos, o pi remote mata os processos lan\u00e7ados pela ferramenta em curso. Assim liberta um agente preso numa ferramenta bloqueada ou com falhas que ignora a ordem de parar.", activate:"Ativar", restartBusyB:"O pi ainda est\u00e1 a trabalhar num turno. Espere que termine e reinicie depois, ou reinicie j\u00e1: o turno e os comandos que lan\u00e7ou s\u00e3o interrompidos.", restartAnyway:"Reiniciar mesmo assim", waitLbl:"Esperar",
       tools:"Ferramenta", fold:"recolher", output:"sa\u00edda",
       noOutput:"sem sa\u00edda", command:"comando",
@@ -7802,7 +7888,7 @@ const STR = {
       addModel:"Adicionar modelo", reasoning:"Raciocínio", modelName:"Nome do modelo",
       untitled:"Sessão sem título",
       motion_fade:"fundido", motion_instant:"instant\u00e2neo", image:"imagem", camera:"câmera",
-      ranOne:"executou 1 comando", ranMany:"executou {n} comandos", readOne:"leu {f}", readMany:"leu {n} ficheiros", editOne:"editou {f}", editMany:"editou {n} ficheiros",
+      ranOne:"executou 1 comando", ranMany:"executou {n} comandos", sentOne:"enviou {f}", sentMany:"enviou {n} ficheiros", fileGone:"J\u00e1 n\u00e3o est\u00e1 no disco", fileDl:"Transferir", fileNoView:"Sem pr\u00e9-visualiza\u00e7\u00e3o para este tipo", aMono:"mono", aStereo:"estéreo", readOne:"leu {f}", readMany:"leu {n} ficheiros", editOne:"editou {f}", editMany:"editou {n} ficheiros",
       statsTitle:"Estat\u00edsticas da resposta", stGen:"Gera\u00e7\u00e3o",
       stPrompt:"Prompt", stCache:"Em cache", tokTip:"Tokens do turno: ↑ prompt lido, ↓ gerados, R da cache", bgWaitRow:"A aguardar a tarefa #{id} (m\u00e1x. {s} s)", bgLogRow:"Leu a sa\u00edda da tarefa #{id}", bgListRow:"Consultou as tarefas em segundo plano", bgKillRow:"Parou a tarefa #{id}", bgExec:"A executar", bgBg:"Em segundo plano", bgRun1:"1 tarefa em execu\u00e7\u00e3o", bgRunN:"{n} tarefas em execu\u00e7\u00e3o", bgRunSec:"Em execu\u00e7\u00e3o", bgDoneSec:"Terminadas {n}", bgNone:"N\u00e3o h\u00e1 tarefas em segundo plano neste projeto.", bgTasks:"Tarefas em segundo plano", bgTasksWarn:"O agente recebe ferramentas para lan\u00e7ar comandos longos (compila\u00e7\u00f5es, testes, grava\u00e7\u00e3o de firmware) sem esperar por eles, consult\u00e1-los e par\u00e1-los, e \u00e9 avisado quando terminam. As descri\u00e7\u00f5es acrescentam algumas centenas de tokens a cada pedido. Aplica-se ao reiniciar o pi remote.", bgPermCovered:"O pi-permission-system verifica estes comandos com as regras de bash.", bgPermOffer:"O pi-permission-system est\u00e1 instalado, mas n\u00e3o sabe que o bg_run executa comandos: as regras de bash n\u00e3o se lhe aplicariam.", bgPermAdd:"Aplicar as regras de bash \u00e0s tarefas em segundo plano (acrescenta bg_run ao shellTools)", bgPermManual:"A configura\u00e7\u00e3o do pi-permission-system tem coment\u00e1rios e n\u00e3o \u00e9 editada automaticamente. Acrescentar \"shellTools\": {\"bg_run\": {\"commandArgument\": \"command\"}} para que as regras de bash se apliquem. Entretanto, cada comando em segundo plano pede confirma\u00e7\u00e3o.", bgPermNone:"Sem uma extens\u00e3o de permiss\u00f5es instalada, cada comando em segundo plano pede confirma\u00e7\u00e3o antes.", bgStop:"Parar", bgStopQ:"Parar a tarefa #{id}?", bgRunning:"em curso \u00b7 {t}", bgDoneS:"terminada", bgFailedS:"falhou (c\u00f3digo {code})", bgKilledS:"parada", bgTaskN:"Tarefa #{id}", bgDesc:"Descrição", bgCmd:"Comando", bgOut:"Saída", bgWake:"Tarefas sucessivas em segundo plano", bgWakeNone:"Sem limite", connectDevice:"Ligar dispositivo", pairWarn:"O pi remote vai abrir no dispositivo que ler este c\u00f3digo QR. O dispositivo ter\u00e1 acesso a este PC e poder\u00e1 executar comandos nele.", pairWaiting:"A aguardar a aprova\u00e7\u00e3o do anfitri\u00e3o", pairCheck:"C\u00f3digo de verifica\u00e7\u00e3o: {d}", pairDenied:"O anfitri\u00e3o n\u00e3o aprovou a liga\u00e7\u00e3o.", pairExpired:"O pedido expirou sem resposta. Ler um c\u00f3digo novo.", pairInvalid:"Este c\u00f3digo QR j\u00e1 foi usado ou expirou. Gerar um novo no PC.", pairNoHost:"N\u00e3o h\u00e1 nenhuma janela do pi remote aberta no PC para aprovar a liga\u00e7\u00e3o.", pairNetErr:"N\u00e3o foi poss\u00edvel contactar o PC.", pairAskT:"Ligar um dispositivo?", pairAskB:"{device} a partir de {ip} quer ligar-se. Ter\u00e1 acesso a este PC e poder\u00e1 executar comandos nele. Aprovar s\u00f3 se o dispositivo mostrar este c\u00f3digo:", pairAllow:"Permitir", pairDeny:"Recusar", pairUnknown:"Um dispositivo", pairOk:"Dispositivo ligado.", pairLan:"Rede local", pairNone:"N\u00e3o foi encontrado nenhum endere\u00e7o Tailscale nem de rede local neste PC.", pairFail:"N\u00e3o foi poss\u00edvel carregar o c\u00f3digo QR.", bgNoOut:"Ainda sem sa\u00edda.", zoomIn:"Aproximar", zoomOut:"Afastar", zoomReset:"Ajustar \u00e0 largura", pdfPages:"{n} p\u00e1ginas", pdfFail:"N\u00e3o foi poss\u00edvel abrir este PDF.", worktrees:"Worktrees", newWorktree:"Novo worktree", branchName:"Ramo (novo ou existente)", create:"Criar", wtOpen:"aberto", wtMain:"principal", wtDetached:"(destacado)", wtRemove:"Remover worktree", wtRemoveQ:"Remover o worktree {name}?", wtRemoveB:"A pasta \u00e9 apagada; o ramo fica. O git recusa se tiver altera\u00e7\u00f5es por fazer commit.", sessTree:"\u00c1rvore da sess\u00e3o", treeHint:"Todos os ramos desta conversa. O esbatido s\u00e3o ramos deixados para tr\u00e1s; tocar numa mensagem pr\u00f3pria do ramo ativo ramifica a partir dela.", treeBranch:"Ramo", treeYou:"Mensagem pr\u00f3pria", treeAgent:"Resposta", files:"Ficheiros", emptyDir:"Pasta vazia.", emptyFile:"Ficheiro vazio.", insertPath:"Adicionar caminho \u00e0 mensagem", moreEntries:"Mais {n} n\u00e3o mostrados.", fileTruncated:"S\u00f3 se mostram as primeiras 5000 linhas.", changes:"Altera\u00e7\u00f5es", gitLoading:"A ler o reposit\u00f3rio\u2026", notRepo:"Esta pasta n\u00e3o est\u00e1 num reposit\u00f3rio git.", noChanges:"Sem altera\u00e7\u00f5es.", binaryFile:"Ficheiro bin\u00e1rio: sem diff de texto.", bigFile:"Ficheiro demasiado grande para mostrar.", diffTruncated:"Diff cortado: \u00e9 demasiado longo para mostrar inteiro.",
       stReason:"Racioc\u00ednio", stTotal:"Total", stCost:"Custo",
@@ -7872,7 +7958,7 @@ const STR = {
       compactQ:"现在压缩上下文？",
       compactB:"对话将被摘要化。不可撤销。",
       clearqQ:"丢弃排队中的消息？",
-      restartQ:"现在重启 pi remote？", restartNow:"立即重启", recommended:"推荐", quizOther:"其他", quizSkip:"跳过", quizSend:"发送", quizSkipped:"已跳过", askUser:"询问用户", askUserWarn:"代理将获得一个工具，在决策取决于偏好时提出选择题。其描述会为每次请求增加几百个 token。重启 pi remote 后生效。",
+      restartQ:"现在重启 pi remote？", restartNow:"立即重启", recommended:"推荐", quizOther:"其他", quizSkip:"跳过", quizSend:"发送", quizSkipped:"已跳过", sendFile:"\u53d1\u9001\u6587\u4ef6", sendFileWarn:"\u6b64\u529f\u80fd\u4e3a\u4ee3\u7406\u63d0\u4f9b\u6307\u4ee4\u548c\u5de5\u5177\uff0c\u4ee5\u4fbf\u5728\u5bf9\u8bdd\u4e2d\u53d1\u9001\u548c\u67e5\u770b\u6587\u4ef6\u3002", askUser:"询问用户", askUserWarn:"代理将获得一个工具，在决策取决于偏好时提出选择题。其描述会为每次请求增加几百个 token。重启 pi remote 后生效。",
       typeAnswer:"输入回答", answered:"已回答", askExpired:"未回答，已关闭", pkgMissing:"已配置但未安装：pi 不会加载其中任何内容", instructions:"指令", notCreated:"未创建", alsoLoaded:"同时加载", editLbl:"编辑", deleteInstrQ:"删除 {name}？", deleteInstrB:"文件将被永久删除。更改将在重启 pi remote 后生效。", restartBusyQ:"代理正忙", aggrAbort:"强制中止", aggrAbortWarn:"停止某轮后若几秒内仍未结束，pi remote 会结束当前工具启动的进程。这样可以解放卡在无响应或有缺陷、忽略停止指令的工具上的代理。", activate:"启用", restartBusyB:"pi 仍在处理当前轮次。可以等待其结束后再重启，也可以立即重启：当前轮次及其启动的命令都会被中断。", restartAnyway:"仍然重启", waitLbl:"等待",
       tools:"工具", fold:"收起", output:"输出",
       noOutput:"无输出", command:"命令",
@@ -7957,7 +8043,7 @@ const STR = {
       addModel:"添加模型", reasoning:"推理", modelName:"模型名称",
       untitled:"未命名会话",
       motion_fade:"淡入", motion_instant:"即时", image:"图片", camera:"相机",
-      ranOne:"执行了 1 条命令", ranMany:"执行了 {n} 条命令", readOne:"读取了 {f}", readMany:"读取了 {n} 个文件", editOne:"编辑了 {f}", editMany:"编辑了 {n} 个文件",
+      ranOne:"执行了 1 条命令", ranMany:"执行了 {n} 条命令", sentOne:"\u53d1\u9001\u4e86 {f}", sentMany:"\u53d1\u9001\u4e86 {n} \u4e2a\u6587\u4ef6", fileGone:"\u5df2\u4e0d\u5728\u78c1\u76d8\u4e0a", fileDl:"\u4e0b\u8f7d", fileNoView:"\u6b64\u7c7b\u578b\u65e0\u9884\u89c8", aMono:"单声道", aStereo:"立体声", readOne:"读取了 {f}", readMany:"读取了 {n} 个文件", editOne:"编辑了 {f}", editMany:"编辑了 {n} 个文件",
       statsTitle:"回答统计", stGen:"生成",
       stPrompt:"提示词", stCache:"缓存", tokTip:"本轮 token：↑ 读入提示词，↓ 生成，R 来自缓存", bgWaitRow:"\u7b49\u5f85\u4efb\u52a1 #{id}\uff08\u6700\u591a {s} \u79d2\uff09", bgLogRow:"\u5df2\u8bfb\u53d6\u4efb\u52a1 #{id} \u7684\u8f93\u51fa", bgListRow:"\u5df2\u67e5\u770b\u540e\u53f0\u4efb\u52a1", bgKillRow:"\u5df2\u505c\u6b62\u4efb\u52a1 #{id}", bgExec:"\u8fd0\u884c\u4e2d", bgBg:"\u540e\u53f0", bgRun1:"1 \u4e2a\u4efb\u52a1\u8fd0\u884c\u4e2d", bgRunN:"{n} \u4e2a\u4efb\u52a1\u8fd0\u884c\u4e2d", bgRunSec:"\u8fd0\u884c\u4e2d", bgDoneSec:"\u5df2\u5b8c\u6210 {n}", bgNone:"\u6b64\u9879\u76ee\u6ca1\u6709\u540e\u53f0\u4efb\u52a1\u3002", bgTasks:"\u540e\u53f0\u4efb\u52a1", bgTasksWarn:"\u4ee3\u7406\u5c06\u83b7\u5f97\u4e00\u7ec4\u5de5\u5177\uff1a\u542f\u52a8\u8017\u65f6\u547d\u4ee4\uff08\u6784\u5efa\u3001\u6d4b\u8bd5\u3001\u70e7\u5f55\uff09\u800c\u65e0\u9700\u7b49\u5f85\u3001\u67e5\u770b\u548c\u505c\u6b62\u5b83\u4eec\uff0c\u5e76\u5728\u5b8c\u6210\u65f6\u6536\u5230\u901a\u77e5\u3002\u5176\u63cf\u8ff0\u4f1a\u4e3a\u6bcf\u6b21\u8bf7\u6c42\u589e\u52a0\u51e0\u767e\u4e2a token\u3002\u91cd\u542f pi remote \u540e\u751f\u6548\u3002", bgPermCovered:"pi-permission-system \u4f1a\u7528 bash \u89c4\u5219\u68c0\u67e5\u8fd9\u4e9b\u547d\u4ee4\u3002", bgPermOffer:"\u5df2\u5b89\u88c5 pi-permission-system\uff0c\u4f46\u5b83\u4e0d\u77e5\u9053 bg_run \u4f1a\u6267\u884c\u547d\u4ee4\uff1abash \u89c4\u5219\u4e0d\u4f1a\u5bf9\u5176\u751f\u6548\u3002", bgPermAdd:"\u5c06 bash \u89c4\u5219\u5e94\u7528\u4e8e\u540e\u53f0\u4efb\u52a1\uff08\u5c06 bg_run \u52a0\u5165\u5176 shellTools\uff09", bgPermManual:"pi-permission-system \u7684\u914d\u7f6e\u5305\u542b\u6ce8\u91ca\uff0c\u4e0d\u4f1a\u81ea\u52a8\u7f16\u8f91\u3002\u8bf7\u6dfb\u52a0 \"shellTools\": {\"bg_run\": {\"commandArgument\": \"command\"}} \u4ee5\u5e94\u7528 bash \u89c4\u5219\u3002\u5728\u6b64\u4e4b\u524d\uff0c\u6bcf\u4e2a\u540e\u53f0\u547d\u4ee4\u90fd\u4f1a\u5148\u8bf7\u6c42\u786e\u8ba4\u3002", bgPermNone:"\u672a\u5b89\u88c5\u6743\u9650\u6269\u5c55\u65f6\uff0c\u6bcf\u4e2a\u540e\u53f0\u547d\u4ee4\u90fd\u4f1a\u5148\u8bf7\u6c42\u786e\u8ba4\u3002", bgStop:"\u505c\u6b62", bgStopQ:"\u505c\u6b62\u4efb\u52a1 #{id}\uff1f", bgRunning:"\u8fd0\u884c\u4e2d \u00b7 {t}", bgDoneS:"\u5df2\u5b8c\u6210", bgFailedS:"\u5931\u8d25\uff08\u4ee3\u7801 {code}\uff09", bgKilledS:"\u5df2\u505c\u6b62", bgTaskN:"任务 #{id}", bgDesc:"描述", bgCmd:"命令", bgOut:"输出", bgWake:"\u8fde\u7eed\u540e\u53f0\u4efb\u52a1", bgWakeNone:"\u4e0d\u9650", connectDevice:"\u8fde\u63a5\u8bbe\u5907", pairWarn:"\u626b\u63cf\u6b64\u4e8c\u7ef4\u7801\u7684\u8bbe\u5907\u5c06\u6253\u5f00 pi remote\u3002\u8be5\u8bbe\u5907\u5c06\u53ef\u8bbf\u95ee\u6b64\u7535\u8111\uff0c\u5e76\u80fd\u5728\u5176\u4e0a\u6267\u884c\u547d\u4ee4\u3002", pairWaiting:"\u7b49\u5f85\u4e3b\u673a\u6279\u51c6", pairCheck:"\u6821\u9a8c\u7801\uff1a{d}", pairDenied:"\u4e3b\u673a\u672a\u6279\u51c6\u6b64\u8fde\u63a5\u3002", pairExpired:"\u8bf7\u6c42\u5df2\u8d85\u65f6\u4e14\u672a\u83b7\u56de\u5e94\u3002\u8bf7\u626b\u63cf\u65b0\u7684\u4e8c\u7ef4\u7801\u3002", pairInvalid:"\u6b64\u4e8c\u7ef4\u7801\u5df2\u4f7f\u7528\u6216\u5df2\u8fc7\u671f\u3002\u8bf7\u5728\u7535\u8111\u4e0a\u751f\u6210\u65b0\u7684\u4e8c\u7ef4\u7801\u3002", pairNoHost:"\u7535\u8111\u4e0a\u6ca1\u6709\u6253\u5f00\u7684 pi remote \u7a97\u53e3\u6765\u6279\u51c6\u8fde\u63a5\u3002", pairNetErr:"\u65e0\u6cd5\u8fde\u63a5\u5230\u7535\u8111\u3002", pairAskT:"\u8fde\u63a5\u8bbe\u5907\uff1f", pairAskB:"\u6765\u81ea {ip} \u7684 {device} \u8bf7\u6c42\u8fde\u63a5\u3002\u5b83\u5c06\u53ef\u8bbf\u95ee\u6b64\u7535\u8111\u5e76\u80fd\u5728\u5176\u4e0a\u6267\u884c\u547d\u4ee4\u3002\u4ec5\u5f53\u8bbe\u5907\u663e\u793a\u4ee5\u4e0b\u4ee3\u7801\u65f6\u624d\u6279\u51c6\uff1a", pairAllow:"\u5141\u8bb8", pairDeny:"\u62d2\u7edd", pairUnknown:"一台设备", pairOk:"设备已连接。", pairLan:"\u5c40\u57df\u7f51", pairNone:"\u6b64\u7535\u8111\u4e0a\u672a\u627e\u5230 Tailscale \u6216\u5c40\u57df\u7f51\u5730\u5740\u3002", pairFail:"\u65e0\u6cd5\u52a0\u8f7d\u4e8c\u7ef4\u7801\u3002", bgNoOut:"\u6682\u65e0\u8f93\u51fa\u3002", zoomIn:"\u653e\u5927", zoomOut:"\u7f29\u5c0f", zoomReset:"\u9002\u5408\u5bbd\u5ea6", pdfPages:"\u5171 {n} \u9875", pdfFail:"\u65e0\u6cd5\u6253\u5f00\u6b64 PDF\u3002", worktrees:"\u5de5\u4f5c\u6811", newWorktree:"\u65b0\u5efa\u5de5\u4f5c\u6811", branchName:"\u5206\u652f\uff08\u65b0\u5efa\u6216\u5df2\u6709\uff09", create:"\u521b\u5efa", wtOpen:"\u5df2\u6253\u5f00", wtMain:"\u4e3b", wtDetached:"\uff08\u5206\u79bb\uff09", wtRemove:"\u79fb\u9664\u5de5\u4f5c\u6811", wtRemoveQ:"\u79fb\u9664\u5de5\u4f5c\u6811 {name}\uff1f", wtRemoveB:"\u5176\u6587\u4ef6\u5939\u4f1a\u88ab\u5220\u9664\uff0c\u5206\u652f\u4fdd\u7559\u3002\u82e5\u6709\u672a\u63d0\u4ea4\u7684\u66f4\u6539\uff0cgit \u4f1a\u62d2\u7edd\u3002", sessTree:"\u4f1a\u8bdd\u6811", treeHint:"\u6b64\u5bf9\u8bdd\u7684\u6240\u6709\u5206\u652f\u3002\u53d8\u6697\u7684\u662f\u5df2\u79bb\u5f00\u7684\u5206\u652f\uff1b\u70b9\u51fb\u5f53\u524d\u5206\u652f\u4e0a\u81ea\u5df1\u7684\u6d88\u606f\u5373\u53ef\u4ece\u6b64\u5206\u53c9\u3002", treeBranch:"\u5206\u652f", treeYou:"\u81ea\u5df1\u7684\u6d88\u606f", treeAgent:"\u56de\u590d", files:"\u6587\u4ef6", emptyDir:"\u7a7a\u6587\u4ef6\u5939\u3002", emptyFile:"\u7a7a\u6587\u4ef6\u3002", insertPath:"\u5c06\u8def\u5f84\u52a0\u5165\u6d88\u606f", moreEntries:"\u8fd8\u6709 {n} \u9879\u672a\u663e\u793a\u3002", fileTruncated:"\u4ec5\u663e\u793a\u524d 5000 \u884c\u3002", changes:"\u66f4\u6539", gitLoading:"\u6b63\u5728\u8bfb\u53d6\u4ed3\u5e93\u2026", notRepo:"\u6b64\u6587\u4ef6\u5939\u4e0d\u5728 git \u4ed3\u5e93\u4e2d\u3002", noChanges:"\u6ca1\u6709\u66f4\u6539\u3002", binaryFile:"\u4e8c\u8fdb\u5236\u6587\u4ef6\uff1a\u65e0\u6587\u672c\u5dee\u5f02\u3002", bigFile:"\u6587\u4ef6\u592a\u5927\uff0c\u65e0\u6cd5\u663e\u793a\u3002", diffTruncated:"\u5dee\u5f02\u5df2\u622a\u65ad\uff1a\u592a\u957f\uff0c\u65e0\u6cd5\u5b8c\u6574\u663e\u793a\u3002",
       stReason:"推理", stTotal:"总计", stCost:"费用",
@@ -9592,14 +9678,17 @@ function paintProjThink(){
   else send({type:"get_available_thinking_levels"});   // onRpc repinta
 }
 function paintSheet(page){
-  if(page !== "fileview") pdfClose();
+  if(page !== "fileview" && page !== "sentfile") pdfClose();
+  // lo que suene en la hoja se calla al cambiar de pagina
+  $("#sheetBody").querySelectorAll("audio, video").forEach(m => m.pause());
   $("#sheet").classList.remove("pdfmode");
   if(sheetPage === "pkgreadme" && page !== "pkgreadme") readmeLeave();
   sheetPage = page;
   $("#sheet").classList.remove("forkmode");
   $("#sheet").classList.toggle("fullh",
     page === "store" || page === "gitdiff" || page === "fileview"
-    || page === "bgtask" || page === "bglist");
+    || page === "bgtask" || page === "bglist" || page === "sentfile");
+  $("#sheet").classList.toggle("tallh", page === "sentfile");
   if(page !== "bgtask"){ clearTimeout(bgTimer); bgTimer = 0;
                          clearInterval(bgTick); bgTick = 0; }
   const body = $("#sheetBody"), back = $("#sheetBack");
@@ -9717,6 +9806,25 @@ function paintSheet(page){
         {ok: on ? T("activate") : T("confirm"), plain: true, restart: true});
     };
     body.appendChild(ucard);
+
+    // send_file: igual que ask_user (pi viene limpio: solo si se enciende)
+    const sfcard = document.createElement("div");
+    sfcard.className = "fcard";
+    sfcard.innerHTML = `<div class="frow"><div class="ftext">`
+      + `<div class="flbl">${esc(T("sendFile"))}</div></div>`
+      + `<button class="sw" role="switch" aria-label="${esc(T("sendFile"))}"`
+      + ` aria-checked="${!!state.sendFile}"><span class="knob"></span></button>`;
+    const sfsw = sfcard.querySelector(".sw");
+    sfsw.id = "sendFileSw";
+    sfsw.onclick = () => {
+      const on = sfsw.getAttribute("aria-checked") !== "true";
+      openModal(T("sendFile"),
+        "<p>" + esc(on ? T("sendFileWarn") : T("applyRestart")) + "</p>",
+        () => { sfsw.setAttribute("aria-checked", String(on));
+                send({type:"send_file_set", on}); },
+        {ok: on ? T("activate") : T("confirm"), plain: true, restart: true});
+    };
+    body.appendChild(sfcard);
 
     // tareas en segundo plano: igual que ask_user (aplica al reiniciar),
     // y al encender se mira primero como quedan los permisos
@@ -10809,6 +10917,38 @@ function paintSheet(page){
       body.appendChild(b);
     });
     if(filesData.more) msg(T("moreEntries").replace("{n}", filesData.more));
+    return;
+  }
+  if(page === "sentfile"){
+    const f = sentCur;
+    $("#sheetTitle").textContent = f ? f.name : "";
+    if(!f) return;
+    body.insertAdjacentHTML("beforeend", `<div class="gpath">`
+      + `${esc(fileSize(f.size))} \u00b7 ${esc(f.mime)}</div>`);
+    if(f.missing)
+      return body.insertAdjacentHTML("beforeend",
+        `<div class="gmsg">${esc(T("fileGone"))}</div>`);
+    const bar = document.createElement("div");
+    bar.className = "fbar";
+    bar.innerHTML = `<a class="achip fdl" href="${dlUrl(f, "&dl=1")}"`
+      + ` download="${esc(f.name)}" aria-label="${esc(T("fileDl"))}">`
+      + `${ico("download")}</a>`;
+    body.appendChild(bar);
+    if(f.kind === "pdf"){ pdfView(body, "sent:" + f.key, dlUrl(f), "sentfile"); return; }
+    if(f.kind === "audio"){ body.appendChild(audioPlayer(f)); return; }
+    if(f.kind === "video"){
+      body.insertAdjacentHTML("beforeend", `<video class="fvideo" controls`
+        + ` playsinline preload="metadata" src="${dlUrl(f)}"></video>`);
+      return;
+    }
+    if(f.kind === "image"){
+      body.insertAdjacentHTML("beforeend", `<img class="fimg tim"`
+        + ` src="${dlUrl(f)}" alt="${esc(f.name)}">`);
+      body.lastChild.onclick = () => openLightbox(dlUrl(f));
+      return;
+    }
+    body.insertAdjacentHTML("beforeend", `<div class="fnone">`
+      + `${ico("fileDoc", "fi")}<span>${esc(T("fileNoView"))}</span></div>`);
     return;
   }
   if(page === "fileview"){
@@ -12001,7 +12141,9 @@ function pdfZoomTo(z, an){
     body.querySelector('.pzoom [data-z="+"]').disabled = pdfZ >= PDF_ZMAX;
   }
 }
-async function pdfView(body, path){
+/* `src`/`pg`: el mismo visor para un fichero enviado (send_file) */
+async function pdfView(body, path, src, pg){
+  pg = pg || "fileview";
   const info = document.createElement("div");
   info.className = "gmsg"; info.textContent = T("gitLoading");
   const wrap = document.createElement("div");
@@ -12017,8 +12159,8 @@ async function pdfView(body, path){
         "/vendor/pdfjs/pdf.worker.min.mjs?v=" + PDFJS_V;
     }
     doc = await pdfLib.getDocument({
-      url: "/api/file?path=" + encodeURIComponent(path)
-        + "&token=" + encodeURIComponent(TOKEN),
+      url: src || ("/api/file?path=" + encodeURIComponent(path)
+        + "&token=" + encodeURIComponent(TOKEN)),
       disableRange: true, disableStream: true, disableAutoFetch: true,
       enableXfa: false}).promise;
   } catch(e){
@@ -12026,7 +12168,9 @@ async function pdfView(body, path){
     return;
   }
   // mientras cargaba se cambio de fichero o se cerro la hoja
-  if(filePath !== path || sheetPage !== "fileview" || !wrap.isConnected){
+  const want = pg === "fileview" ? filePath
+    : "sent:" + (sentCur ? sentCur.key : "");
+  if(want !== path || sheetPage !== pg || !wrap.isConnected){
     doc.loadingTask.destroy(); return;
   }
   pdfDoc = doc;
@@ -12264,7 +12408,159 @@ function bgToolHtml(it){
     + ico("chevron", "ch") + `</button>`;
 }
 /* las consultas a las tareas, en una frase en vez de su JSON de argumentos */
+/* ---------- ficheros que pasa el agente (send_file) ----------
+   El puente los sirve por clave (/api/dl/<key>, con token y Range). En el
+   chat: cuadrado de 120 px como las imagenes; al tocar, hoja alta con el
+   reproductor, el visor de PDF o la descarga. */
+const SENT = new Map();              // clave -> tarjeta, para abrirla al tocar
+let sentCur = null;                  // la abierta en la hoja
+const FILE_ICO = {audio:"music", video:"movie", pdf:"pdf", image:"image",
+                  other:"fileDoc"};
+const dlUrl = (f, q) => "/api/dl/" + encodeURIComponent(f.key)
+  + "?token=" + encodeURIComponent(TOKEN) + (q || "");
+function fileSize(n){
+  n = +n || 0;
+  if(n < 1024) return n + " B";
+  const u = ["KB", "MB", "GB"];
+  let i = -1;
+  do { n /= 1024; i++; } while(n >= 1024 && i < 2);
+  return (n < 10 ? n.toFixed(1) : String(Math.round(n))) + " " + u[i];
+}
+function sentNames(it){
+  if(it.files && it.files.length) return it.files.map(f => f.name);
+  const ps = (it.args && Array.isArray(it.args.paths)) ? it.args.paths : [];
+  return ps.filter(x => typeof x === "string").map(baseName);
+}
+function sentLabel(it){
+  const ns = sentNames(it);
+  return ns.length === 1 ? T("sentOne").replace("{f}", ns[0])
+    : T("sentMany").replace("{n}", ns.length || "");
+}
+function fileTile(f){
+  SENT.set(f.key, f);
+  const ext = ((f.name || "").match(/\.(\w{1,5})$/) || ["", ""])[1].toUpperCase();
+  // una imagen se ve como imagen (miniatura), y abre el lightbox de siempre
+  if(f.kind === "image" && !f.missing)
+    return `<img class="tim" src="${dlUrl(f, "&thumb=1")}"`
+      + ` data-full="${dlUrl(f)}" alt="${esc(f.name)}" loading="lazy">`;
+  return `<button type="button" class="ftile k-${esc(f.kind)}`
+    + `${f.missing ? " gone" : ""}" data-fkey="${esc(f.key)}"`
+    + ` title="${esc(f.name)}">`
+    + `<span class="ftop">${ico(FILE_ICO[f.kind] || "fileDoc", "fi")}`
+    + `<span class="fext">${esc(ext)}</span></span>`
+    + `<span class="fname">${esc(f.name)}</span>`
+    + `<span class="fsize">${esc(f.missing ? T("fileGone") : fileSize(f.size))}`
+    + `</span></button>`;
+}
+function openSent(key){
+  const f = SENT.get(key);
+  if(!f) return;
+  sentCur = f;
+  sheetStack = []; sheetHome = "sentfile";
+  paintSheet("sentfile");
+  $("#sheet").classList.add("open"); navArm();
+}
+const clock = t => {
+  if(!isFinite(t) || t < 0) return "--:--";
+  t = Math.floor(t);
+  const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":"
+    + String(s).padStart(2, "0");
+};
+const ASPEEDS = [1, 1.25, 1.5, 2, 0.75];
+/* reproductor simple: play/pausa, -10/+10 s, barra para saltar, tiempo y
+   velocidad. El <audio> vive en la hoja: al cerrarla o cambiar de pagina
+   se pausa (paintSheet y el observador de #sheet) */
+function audioPlayer(f){
+  const w = document.createElement("div");
+  w.className = "aplayer";
+  w.innerHTML = `<div class="atop"><div class="acover">${ico("music")}</div>`
+    + `<div class="aname">${esc(f.name)}</div>`
+    + `<div class="aart"></div><div class="atech"></div></div>`
+    + `<div class="abot"><div class="aseekrow"><div class="aseekw">`
+    + `<input type="range" class="aseek" min="0" max="1000" step="1" value="0"`
+    + ` aria-label="${esc(f.name)}">`
+    + `<div class="atimes"><span class="acur">0:00</span>`
+    + `<span class="adur">--:--</span></div></div>`
+    + `<button type="button" class="achip aspeed">1\u00d7</button></div>`
+    + `<div class="actl"><button type="button" class="askip" data-d="-10">\u221210</button>`
+    + `<button type="button" class="aplay" aria-label="play">${ico("playF")}</button>`
+    + `<button type="button" class="askip" data-d="10">+10</button></div></div>`
+    + `<audio preload="metadata"></audio>`;
+  const a = w.querySelector("audio"), seek = w.querySelector(".aseek"),
+        play = w.querySelector(".aplay"), cur = w.querySelector(".acur"),
+        dur = w.querySelector(".adur"), spd = w.querySelector(".aspeed");
+  let drag = false, meta = null;
+  // bajo la caratula: titulo/artista si hay etiquetas, si no el nombre; y
+  // formato, bitrate (el medio si la cabecera no lo da), kHz y canales
+  const paintMeta = () => {
+    const m = meta || {};
+    w.querySelector(".aname").textContent = m.title || f.name;
+    // un dato por linea
+    const lines = (q, xs) => { w.querySelector(q).innerHTML = xs
+      .filter(Boolean).map(x => `<div>${esc(x)}</div>`).join(""); };
+    lines(".aart", [m.artist, m.album]);
+    let br = m.bitrate ? m.bitrate + " kbps" : "";
+    if(!br && isFinite(a.duration) && a.duration > 0 && f.size)
+      br = "~" + Math.round(f.size * 8 / a.duration / 1000) + " kbps";
+    const khz = m.sampleRate ? (m.sampleRate / 1000).toLocaleString(lang(),
+      {maximumFractionDigits: 1}) + " kHz" : "";
+    const ch = m.channels === 1 ? T("aMono") : m.channels === 2 ? T("aStereo")
+      : m.channels ? m.channels + " ch" : "";
+    // formato y bitrate juntos, con la | de la barra de lectura
+    lines(".atech", meta ? [[m.format, br].filter(Boolean).join(" | "), khz, ch]
+                         : []);
+  };
+  fetch(dlUrl(f, "&meta=1")).then(r => r.ok ? r.json() : null)
+    .then(m => { meta = m || {}; paintMeta(); }).catch(() => {});
+  a.addEventListener("loadedmetadata", paintMeta);
+  const paint = () => {
+    play.innerHTML = ico(a.paused ? "playF" : "pauseF");
+    play.setAttribute("aria-label", a.paused ? "play" : "pause");
+    dur.textContent = clock(a.duration);
+    if(!drag){
+      cur.textContent = clock(a.currentTime);
+      seek.value = a.duration ? Math.round(a.currentTime / a.duration * 1000) : 0;
+    }
+    seek.style.setProperty("--p", (seek.value / 10) + "%");
+  };
+  ["play", "pause", "timeupdate", "loadedmetadata", "durationchange", "ended"]
+    .forEach(ev => a.addEventListener(ev, paint));
+  a.addEventListener("error", () => {
+    w.querySelector(".aname").textContent = T("pdfFail");
+  });
+  play.onclick = () => { a.paused ? a.play().catch(() => {}) : a.pause(); };
+  w.querySelectorAll(".askip").forEach(b => b.onclick = () => {
+    if(!isFinite(a.duration)) return;
+    a.currentTime = Math.max(0, Math.min(a.duration, a.currentTime + +b.dataset.d));
+  });
+  seek.addEventListener("input", () => {
+    drag = true;
+    if(isFinite(a.duration)) cur.textContent = clock(seek.value / 1000 * a.duration);
+    seek.style.setProperty("--p", (seek.value / 10) + "%");
+  });
+  seek.addEventListener("change", () => {
+    if(isFinite(a.duration)) a.currentTime = seek.value / 1000 * a.duration;
+    drag = false;
+  });
+  spd.onclick = () => {
+    const i = (ASPEEDS.indexOf(a.playbackRate) + 1) % ASPEEDS.length;
+    a.playbackRate = ASPEEDS[i];
+    spd.textContent = String(ASPEEDS[i]).replace(".", lang() === "en" ? "." : ",")
+      + "\u00d7";
+  };
+  a.src = dlUrl(f);
+  return w;
+}
+// la hoja se cierra por muchos caminos (atras, arrastre, velo): el audio
+// se calla en todos
+new MutationObserver(() => {
+  if(!$("#sheet").classList.contains("open"))
+    $("#sheetBody").querySelectorAll("audio, video").forEach(m => m.pause());
+}).observe($("#sheet"), {attributes: true, attributeFilter: ["class"]});
+
 function bgToolLabel(it){
+  if(it.name === "send_file") return sentLabel(it);
   const a = it.args || {}, id = a.id != null ? a.id : "";
   if(it.name === "bg_wait")
     return T("bgWaitRow").replace("{id}", id).replace("{s}", Math.min(30, +a.seconds || 30));
@@ -12969,6 +13265,12 @@ function onRpc(m){
     else if(sheetPage === "bgtask" && d.id === bgId){
       bgLog = null; send({type:"bg_log", id: bgId}); }
     else if(sheetPage === "bglist") send({type:"bg_all"});
+    return;
+  }
+  if(m.command === "send_file_set"){
+    const sw = $("#sendFileSw");
+    if(sw) sw.setAttribute("aria-checked", String(!!state.sendFile));
+    if(d.error) note(d.error);
     return;
   }
   if(m.command === "ask_user_set"){
