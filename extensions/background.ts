@@ -15,6 +15,10 @@
  * rules; otherwise this one asks every time (allow once / allow this command
  * for the session / deny), and denies when nobody can be asked. Commands run
  * in the project folder only; bg_log and bg_kill touch only tasks started here.
+ *
+ * Advanced mode (PI_BG_WATCH=1, "Advanced" in pi remote's Functions) adds
+ * bg_watch: a task whose new output lines each reach the agent as a message
+ * that wakes it, until the command ends or its time runs out.
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -41,7 +45,11 @@ function wakeMax(): number {
 	return WAKE_MAX;
 }
 const KEEP_DAYS = 7;
-const POLL_MS = 2000;
+const POLL_MS = 2000;            // also how bg_watch batches lines
+const WATCH_DEF = 300;           // bg_watch: seconds by default...
+const WATCH_MAX = 1800;          // ...and at most
+const WATCH_BURST = 6;           // events in a minute: more stops the watch
+const WATCH_LINES = 20;          // lines per message; the rest are counted
 
 export interface Job {
 	id: number;
@@ -54,6 +62,13 @@ export interface Job {
 	code?: number | null;
 	status: "running" | "done" | "failed" | "killed";
 	notified?: boolean;
+	// bg_watch only
+	watch?: boolean;
+	until?: number;              // deadline (ms)
+	pos?: number;                // log bytes already sent
+	events?: number;
+	recent?: number[];           // times of the last events (burst check)
+	reason?: "timeout" | "noisy";
 }
 
 export function jobsDir(): string {
@@ -180,7 +195,34 @@ export function killJob(j: Job) {
 	writeJob(j);
 }
 
-export function startJob(command: string, cwd: string, label?: string): Job {
+/** New complete lines of a watched task since the last call: advances
+ * `pos` past the last newline (a half-written line waits for the next). */
+export function newLines(j: Job): string[] {
+	let buf: Buffer;
+	try {
+		const f = fileOf(j.id, "log");
+		const size = fs.statSync(f).size;
+		const from = Math.min(j.pos || 0, size);
+		if (size <= from) return [];
+		const len = Math.min(size - from, 256 * 1024);
+		buf = Buffer.alloc(len);
+		const fd = fs.openSync(f, "r");
+		fs.readSync(fd, buf, 0, len, from);
+		fs.closeSync(fd);
+		const nl = buf.lastIndexOf(10);
+		const ended = j.status !== "running";
+		if (nl < 0 && !ended && len < 256 * 1024) return [];
+		const cut = ended || nl < 0 ? len : nl + 1;
+		j.pos = from + cut;
+		buf = buf.subarray(0, cut);
+	} catch {
+		return [];
+	}
+	return cleanLog(buf.toString("utf8")).filter((l) => l.trim());
+}
+
+export function startJob(command: string, cwd: string, label?: string,
+                         watchSec?: number): Job {
 	fs.mkdirSync(jobsDir(), { recursive: true });
 	const id = allJobs().reduce((m, j) => Math.max(m, j.id), 0) + 1;
 	const slash = (f: string) => f.replace(/\\/g, "/");
@@ -210,6 +252,8 @@ export function startJob(command: string, cwd: string, label?: string): Job {
 		started: Date.now(),
 		status: "running",
 	};
+	if (watchSec) Object.assign(j, { watch: true, until: Date.now() + watchSec * 1000,
+	                                 pos: 0, events: 0, recent: [] });
 	writeJob(j);
 	return j;
 }
@@ -229,7 +273,7 @@ function sweepOld() {
 
 /** pi-permission-system installed and told bg_run is a shell: it gates the
  * command with the bash rules, and asking here too would ask twice. */
-export function gatedByPermissionSystem(): boolean {
+export function gatedByPermissionSystem(tool = "bg_run"): boolean {
 	const home = path.join(os.homedir(), ".pi", "agent");
 	const cfg =
 		process.env.PI_REMOTE_PERMCFG ||
@@ -244,7 +288,7 @@ export function gatedByPermissionSystem(): boolean {
 		} catch {
 			j = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ""));     // jsonc
 		}
-		return !!j?.shellTools?.bg_run;
+		return !!j?.shellTools?.[tool];
 	} catch {
 		return false;
 	}
@@ -256,10 +300,13 @@ const ago = (ms: number) => {
 };
 export function describe(j: Job): string {
 	const t = ago((j.ended || Date.now()) - j.started);
+	const ev = j.watch ? `, ${j.events || 0} event(s)` : "";
 	const st =
-		j.status === "running" ? `running for ${t}`
+		j.status === "running" ? `${j.watch ? "watching" : "running"} for ${t}${ev}`
+		: j.reason === "timeout" ? `watch time over after ${t}${ev}`
+		: j.reason === "noisy" ? `stopped after ${t}: too many events${ev}`
 		: j.status === "killed" ? `stopped after ${t}`
-		: `${j.status} (exit code ${j.code}) after ${t}`;
+		: `${j.status} (exit code ${j.code}) after ${t}${ev}`;
 	return `#${j.id} ${j.label}: ${st}`;
 }
 
@@ -283,12 +330,62 @@ export default function background(pi: ExtensionAPI) {
 	};
 
 	function announce(j: Job) {
+		if (j.watch) return watchEnd(j);
 		j.notified = true;
 		writeJob(j);
 		const last = tail(j.id, 15);
 		const body =
 			`Background task ${describe(j)}.` +
 			(last.length ? `\nLast lines of its output:\n${last.join("\n")}` : "\nIt printed nothing.");
+		deliver(body, { id: j.id, status: j.status, code: j.code, label: j.label });
+	}
+
+	const clip = (ls: string[]) =>
+		ls.length > WATCH_LINES
+			? [...ls.slice(0, WATCH_LINES), `(+${ls.length - WATCH_LINES} more lines)`]
+			: ls;
+
+	/** A watch that ended, ran out of time or was too noisy: what it still
+	 * had to say, and how it ended. */
+	function watchEnd(j: Job, reason?: "timeout" | "noisy") {
+		const rest = newLines(j);
+		if (reason) j.reason = reason;
+		j.notified = true;
+		writeJob(j);
+		const why =
+			reason === "timeout" ? "\nIts time is over; start it again with bg_watch if still needed."
+			: reason === "noisy" ? `\nIt printed more than ${WATCH_BURST} events in a minute; use a tighter filter.`
+			: "";
+		deliver(
+			`Watch ${describe(j)}.${why}` + (rest.length ? `\nLast lines:\n${clip(rest).join("\n")}` : ""),
+			{ id: j.id, status: j.status, code: j.code, label: j.label, watch: true,
+			  reason: j.reason, events: j.events || 0 },
+		);
+	}
+
+	function watchTick(j: Job) {
+		const now = Date.now();
+		if (now > (j.until || 0)) {
+			killJob(j);
+			return watchEnd(j, "timeout");
+		}
+		const ls = newLines(j);
+		if (!ls.length) return;
+		j.events = (j.events || 0) + 1;
+		j.recent = [...(j.recent || []).filter((t) => now - t < 60e3), now];
+		writeJob(j);
+		if (j.recent.length > WATCH_BURST) {
+			killJob(j);
+			return watchEnd(j, "noisy");
+		}
+		deliver(
+			`Watch #${j.id} ${j.label}, event ${j.events}:\n${clip(ls).join("\n")}`,
+			{ id: j.id, status: "event", label: j.label, watch: true,
+			  events: j.events, line: ls[0].slice(0, 160) },
+		);
+	}
+
+	function deliver(body: string, details: object) {
 		// a chain of wake-ups with nobody reading: report it, do not wake again
 		const max = wakeMax();
 		const wake = max === 0 || wakes < max;
@@ -300,8 +397,7 @@ export default function background(pi: ExtensionAPI) {
 			try { ui?.notify(WAKE_LIMIT, "warning"); } catch {}
 		}
 		pi.sendMessage(
-			{ customType: KIND, content: body, display: true,
-			  details: { id: j.id, status: j.status, code: j.code, label: j.label } },
+			{ customType: KIND, content: body, display: true, details },
 			wake ? { triggerTurn: true, deliverAs: "followUp" } : { deliverAs: "nextTurn" },
 		);
 	}
@@ -309,7 +405,11 @@ export default function background(pi: ExtensionAPI) {
 	function poll() {
 		for (const j of mine()) {
 			refresh(j);
-			if (j.status === "running" || j.notified) continue;
+			if (j.status === "running") {
+				if (j.watch) watchTick(j);
+				continue;
+			}
+			if (j.notified) continue;
 			// ended long ago while nobody was here: no reason to wake anyone
 			if (Date.now() - (j.ended || 0) > 3600e3) {
 				j.notified = true;
@@ -343,12 +443,21 @@ export default function background(pi: ExtensionAPI) {
 			"After starting it, END YOUR TURN: tell the user it is running and stop. You " +
 			"will get a message with the result when it ends, even if you are idle. Do not " +
 			"wait for it with bg_wait or sleep. If the user asks how it is going, use bg_log. " +
-			"Stop it with bg_kill. For quick commands use bash instead. Runs in the project folder.",
+			"Stop it with bg_kill. For quick commands use bash instead. Runs in the project folder. " +
+			"To wait for a condition (a server answers, a file appears, a log reports an epoch), " +
+			"run a loop that ends when it holds, e.g. `until curl -sf localhost:8080/health; do " +
+			"sleep 5; done`: you are told once, when it ends. Make the loop end on failure too " +
+			"(the process is gone, an error in the log), or a crash looks like waiting forever.",
 		parameters: Type.Object({
 			command: Type.String({ description: "The shell command, as you would pass to bash" }),
 			label: Type.Optional(Type.String({ description: "Short name for the task, e.g. 'android build'" })),
 		}),
 		async execute(_id, params, signal, _u, ctx) {
+			return launch("bg_run", params, signal, ctx);
+		},
+	});
+
+	async function launch(tool: string, params: any, signal: any, ctx: any) {
 			const command = String(params.command || "").trim();
 			if (!command) return text("Error: empty command");
 			const running = mine(ctx.cwd).map(refresh).filter((j) => j.status === "running");
@@ -357,16 +466,25 @@ export default function background(pi: ExtensionAPI) {
 					`Error: ${running.length} tasks are already running (limit ${MAX_RUNNING}). ` +
 					`Wait for one or stop it with bg_kill.\n${running.map(describe).join("\n")}`,
 				);
-			if (!gatedByPermissionSystem() && !allowed.has(command)) {
+			if (!gatedByPermissionSystem(tool) && !allowed.has(command)) {
 				if (!ctx.hasUI) return text("Denied: there is no user to ask for permission");
 				const once = "Allow once", session = "Allow this command for this session";
 				const pick = await ctx.ui.select(
-					`Run in the background?\n${command}`,
+					`${tool === "bg_watch" ? "Watch in the background" : "Run in the background"}?\n${command}`,
 					[once, session, "Deny"],
 					{ signal },
 				);
 				if (pick === session) allowed.add(command);
 				else if (pick !== once) return text("Denied by the user", { denied: true });
+			}
+			if (tool === "bg_watch") {
+				const sec = Math.max(10, Math.min(WATCH_MAX, Number(params.timeout) || WATCH_DEF));
+				const j = startJob(command, ctx.cwd, params.label as string | undefined, sec);
+				return text(
+					`Watching #${j.id} (${j.label}) for up to ${sec} s. End your turn now: each ` +
+					`new line it prints reaches you as a message. bg_kill ${j.id} stops it.`,
+					{ id: j.id, watch: true },
+				);
 			}
 			const j = startJob(command, ctx.cwd, params.label as string | undefined);
 			return text(
@@ -375,6 +493,32 @@ export default function background(pi: ExtensionAPI) {
 				`If the user asks, bg_log ${j.id} shows its output; bg_kill ${j.id} stops it.`,
 				{ id: j.id },
 			);
+	}
+
+	if (process.env.PI_BG_WATCH === "1") pi.registerTool({
+		name: "bg_watch",
+		label: "Watch in background",
+		description:
+			"Watch a long-running process: every line the command prints to stdout reaches " +
+			"you as a message that wakes you, until the command ends or the timeout. For ONE " +
+			"notification ('tell me when the build ends', 'when epoch 3 is done') use bg_run " +
+			"with a loop that ends when the condition holds, not this. Use bg_watch for " +
+			"repeated events, e.g. `tail -f train.log | grep --line-buffered -E " +
+			"'epoch|Error|Traceback|Killed'`. Print only the lines you would act on, and " +
+			"ALWAYS include the failure signatures (Error, Traceback, FAILED, Killed, exit): " +
+			"silence looks like success. Every pipe stage must flush each line (grep " +
+			"--line-buffered, python -u, awk with fflush()); never pipe raw logs. Output is " +
+			`checked every ${POLL_MS / 1000} s and lines that arrive together come as one message. ` +
+			`More than ${WATCH_BURST} events in a minute stops the watch. At the timeout ` +
+			`(default ${WATCH_DEF} s, max ${WATCH_MAX} s) it stops and you are told; start it ` +
+			"again if still needed. After starting it, END YOUR TURN. bg_kill stops it.",
+		parameters: Type.Object({
+			command: Type.String({ description: "Shell command whose stdout lines are the events" }),
+			label: Type.Optional(Type.String({ description: "What is watched, e.g. 'errors in train.log'" })),
+			timeout: Type.Optional(Type.Number({ description: `Seconds to watch (default ${WATCH_DEF}, max ${WATCH_MAX})` })),
+		}),
+		async execute(_id, params, signal, _u, ctx) {
+			return launch("bg_watch", params, signal, ctx);
 		},
 	});
 

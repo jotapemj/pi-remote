@@ -198,6 +198,71 @@ ok("un pi nuevo retoma la tarea y avisa al terminar",
    sent2.some((x) => x.m.details.id === rs.details.id && x.m.content.includes("tras reinicio")), sent2);
 await h2.session_shutdown[0]({}, ctx());
 
+// --- modo avanzado: bg_watch (cada linea nueva despierta al agente)
+ok("bg_run explica el patron until para esperar una condicion",
+   tools.bg_run.description.includes("until "));
+ok("sin PI_BG_WATCH no hay bg_watch", !tools.bg_watch);
+process.env.PI_BG_WATCH = "1";
+const tw = {}, hw = {}, sw = [];
+mod.default({ registerTool: (t) => (tw[t.name] = t), on: (e, f) => (hw[e] ||= []).push(f),
+              sendMessage: (m, o) => sw.push({ m, o }) });
+delete process.env.PI_BG_WATCH;
+ok("con PI_BG_WATCH=1 registra bg_watch", !!tw.bg_watch);
+await hw.session_start[0]({}, ctx());
+await hw.input[0]({}, ctx());
+const runw = (p) => tw.bg_watch.execute("t", p, undefined, undefined, ctx());
+const ofW = (id) => sw.filter((x) => x.m.details.id === id);
+const endOf = (id) => ofW(id).find((x) => x.m.details.status !== "event");
+answer = "Allow once"; asked = [];
+let rw = await runw({ command: "echo e1; sleep 3; echo e2; echo e3; sleep 3; echo fin; exit 2",
+                      label: "eventos" });
+const idv = rw.details.id;
+ok("bg_watch pide permiso con su propio titulo",
+   asked.length === 1 && asked[0].title.startsWith("Watch in the background"), asked);
+for (let k = 0; k < 80 && !endOf(idv); k++) await sleep(250);
+const evs = ofW(idv).filter((x) => x.m.details.status === "event");
+const fin = endOf(idv);
+console.error("watch:", JSON.stringify(ofW(idv).map((x) => [x.m.details.status, x.m.content])));
+ok("cada salida nueva llega como evento y despierta al agente",
+   evs.length >= 2 && evs[0].m.content.includes("e1") && !evs[0].m.content.includes("e2")
+   && evs.every((x) => x.o.triggerTurn === true), evs.length);
+ok("las lineas que llegan juntas van en un solo mensaje",
+   evs.some((x) => x.m.content.includes("e2") && x.m.content.includes("e3")));
+const all = ofW(idv).map((x) => x.m.content).join("\n");
+ok("cada linea llega una sola vez",
+   ["e1", "e2", "e3", "fin"].every((w) => all.split("\n").filter((l) => l === w).length === 1), all);
+ok("al terminar, aviso final con el codigo y los eventos",
+   fin && fin.m.details.status === "failed" && fin.m.details.code === 2
+   && fin.m.details.watch === true && /exit code 2/.test(fin.m.content), fin && fin.m);
+
+// caduca: se para y lo dice
+rw = await runw({ command: "while true; do sleep 1; done", timeout: 600 });
+const idt = rw.details.id;
+let jt = mod.readJob(idt);
+ok("el tiempo pedido se respeta (600 s)", Math.abs(jt.until - jt.started - 600e3) < 2000, jt);
+jt.until = Date.now() - 1;
+fs.writeFileSync(path.join(process.env.PI_REMOTE_JOBS, idt + ".json"), JSON.stringify(jt));
+for (let k = 0; k < 30 && !endOf(idt); k++) await sleep(250);
+const ft = endOf(idt);
+await sleep(500);
+let tAlive = true; try { process.kill(jt.pid, 0); } catch { tAlive = false; }
+ok("al caducar para el comando y avisa para rearmarlo",
+   ft && ft.m.details.reason === "timeout" && /start it again/.test(ft.m.content) && !tAlive,
+   ft && ft.m);
+
+// demasiados eventos: se para
+rw = await runw({ command: "sleep 1; echo ruido; sleep 30" });
+const idn = rw.details.id;
+const jn = mod.readJob(idn);
+jn.recent = Array(6).fill(Date.now());
+fs.writeFileSync(path.join(process.env.PI_REMOTE_JOBS, idn + ".json"), JSON.stringify(jn));
+for (let k = 0; k < 40 && !endOf(idn); k++) await sleep(250);
+const fn = endOf(idn);
+ok("mas de 6 eventos en un minuto: se para y pide afinar el filtro",
+   fn && fn.m.details.reason === "noisy" && /tighter filter/.test(fn.m.content)
+   && mod.readJob(idn).status === "killed", fn && fn.m);
+await hw.session_shutdown[0]({}, ctx());
+
 console.log(JSON.stringify(checks));
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(0);

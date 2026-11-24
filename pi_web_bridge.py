@@ -1866,6 +1866,27 @@ def save_bg_tasks(on):
         print("state:", exc, file=sys.stderr)
 
 
+# Modo avanzado: ademas de bg_run, bg_watch (cada linea nueva de un comando
+# despierta al agente). background.ts solo la registra con PI_BG_WATCH=1.
+BG_MODES = ("off", "basic", "advanced")
+BG_SHELL = ("bg_run", "bg_watch")      # lanzan comandos: reglas de bash
+
+
+def read_bg_watch():
+    return read_state().get("bgWatch") is True
+
+
+def save_bg_mode(mode):
+    d = read_state()
+    d["bgTasks"] = mode != "off"
+    d["bgWatch"] = mode == "advanced"
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as fh:
+            json.dump(d, fh, indent=1)
+    except OSError as exc:
+        print("state:", exc, file=sys.stderr)
+
+
 def bg_dir():
     return Path(os.environ.get("PI_REMOTE_JOBS")
                 or Path.home() / ".pi" / "agent" / "pi-remote-jobs")
@@ -1967,9 +1988,13 @@ def bg_view(j):
             ended = ended or time.time() * 1000
         elif not pid_alive(j.get("pid")):
             st, code, ended = "killed", None, ended or time.time() * 1000
-    return {"id": j.get("id"), "label": j.get("label") or j.get("command"),
-            "command": j.get("command"), "status": st, "code": code,
-            "started": j.get("started"), "ended": ended, "pid": j.get("pid")}
+    v = {"id": j.get("id"), "label": j.get("label") or j.get("command"),
+         "command": j.get("command"), "status": st, "code": code,
+         "started": j.get("started"), "ended": ended, "pid": j.get("pid")}
+    if j.get("watch"):                   # bg_watch: eventos y plazo
+        v.update(watch=True, events=j.get("events") or 0,
+                 until=j.get("until"), reason=j.get("reason"))
+    return v
 
 
 def bg_list(cwd, recent=BG_RECENT):
@@ -1999,7 +2024,7 @@ def bg_list(cwd, recent=BG_RECENT):
 def bg_task_id(tool, result):
     """El id de la tarea que lanzo un bg_run: va en el `details` de su
     resultado (en vivo y en el .jsonl). None si no lanzo nada (denegado)."""
-    if tool != "bg_run" or not isinstance(result, dict):
+    if tool not in BG_SHELL or not isinstance(result, dict):
         return None
     tid = (result.get("details") or {}).get("id")
     return tid if isinstance(tid, int) else None
@@ -2070,8 +2095,8 @@ def bg_perm_status():
     try:
         d = json.loads(cfg.read_text(encoding="utf-8"))
         editable = isinstance(d, dict)
-        covered = bool(((d.get("shellTools") or {}) if editable else {})
-                       .get("bg_run"))
+        st = (d.get("shellTools") or {}) if editable else {}
+        covered = all(st.get(k) for k in BG_SHELL)
     except FileNotFoundError:
         editable = installed
     except (OSError, ValueError):
@@ -2093,7 +2118,8 @@ def bg_perm_add():
     cfg = perm_cfg_path()
     try:
         d = json.loads(cfg.read_text(encoding="utf-8")) if cfg.is_file() else {}
-        d.setdefault("shellTools", {})["bg_run"] = {"commandArgument": "command"}
+        for k in BG_SHELL:
+            d.setdefault("shellTools", {})[k] = {"commandArgument": "command"}
         cfg.parent.mkdir(parents=True, exist_ok=True)
         tmp = cfg.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(d, indent=2), encoding="utf-8")
@@ -4124,6 +4150,7 @@ class Bridge:
             # tareas en segundo plano: interruptor, si el pi vivo la cargo, y
             # las del proyecto abierto para el panel
             "bgTasks": read_bg_tasks(), "bgTasksLive": False, "bg": [],
+            "bgWatch": read_bg_watch(), "bgWatchLive": False,
             "bgWakeMax": read_bg_wake(),     # tope de despertares seguidos
             # subagente en marcha (sub_summary + callId y t0); None si no
             "sub": None,
@@ -4233,13 +4260,18 @@ class Bridge:
         bgx = read_bg_tasks() and BG_EXT.is_file()
         if bgx:
             args += ["-e", str(BG_EXT)]
+        bgw = bgx and read_bg_watch()
+        env = dict(os.environ)
+        env.pop("PI_BG_WATCH", None)
+        if bgw:                         # modo avanzado: bg_watch
+            env["PI_BG_WATCH"] = "1"
         sfx = read_send_file() and SEND_EXT.is_file()
         if sfx:                         # pasar ficheros al chat
             args += ["-e", str(SEND_EXT)]
         try:
             self.proc = subprocess.Popen(
                 args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=cwd,
-                encoding="utf-8", errors="replace", bufsize=1,
+                env=env, encoding="utf-8", errors="replace", bufsize=1,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except OSError as exc:
             self.proc = None
@@ -4255,7 +4287,7 @@ class Bridge:
                           context=None, sessionName=None, waiting=False,
                           recent=remember(cwd), loading=True,
                           askUserLive=ask, changes=None, bgTasksLive=bgx,
-                          sendFileLive=sfx,
+                          sendFileLive=sfx, bgWatchLive=bgw,
                           bg=bg_list(cwd, None))
         self.refresh_proj_state()
         self.refresh_changes()
@@ -4399,10 +4431,17 @@ class Bridge:
         d = m.get("details") or {}
         st = d.get("status")
         key = {"done": "bg_done", "failed": "bg_failed"}.get(st, "bg_killed")
-        return {"kind": "note", "level": "warn" if st == "failed" else "info",
+        if d.get("watch"):              # bg_watch: evento, caducado, ruidoso
+            key = {"event": "bg_event"}.get(st) or {
+                "timeout": "bg_expired", "noisy": "bg_noisy"}.get(
+                d.get("reason"), key)
+        return {"kind": "note",
+                "level": "warn" if st == "failed" or key == "bg_noisy"
+                else "info",
                 "key": key, "text": text_of(m.get("content")).split("\n")[0],
                 "args": {"id": d.get("id"), "label": d.get("label") or "",
-                         "code": d.get("code")}}
+                         "code": d.get("code"), "n": d.get("events") or 0,
+                         "line": d.get("line") or ""}}
 
     def update_loop(self):
         """Al arrancar y cada hora. Sin red, se calla y conserva lo sabido:
@@ -5402,6 +5441,15 @@ class Bridge:
             if n in BG_WAKES:
                 save_bg_wake(n)
                 self.state["bgWakeMax"] = n
+                self.push_state()
+            return
+
+        if t == "bg_mode_set":
+            mode = msg.get("mode")
+            if mode in BG_MODES:
+                save_bg_mode(mode)
+                self.state.update(bgTasks=mode != "off",
+                                  bgWatch=mode == "advanced")
                 self.push_state()
             return
 

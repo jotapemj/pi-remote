@@ -8,8 +8,10 @@ un proceso vivo de verdad para la que corre) en una carpeta temporal:
   apunta como parada sin despertar al agente;
 - una de otro proyecto no se ve ni se lee;
 - el aviso de la extension (mensaje custom) sale como nota traducida;
-- encender el interruptor ofrece aplicar las reglas de bash
-  (shellTools.bg_run en la config de permission-system) y lo escribe;
+- el selector Apagado/Basico/Avanzado de Funciones: encender ofrece
+  aplicar las reglas de bash (shellTools.bg_run y bg_watch en la config de
+  permission-system) y lo escribe; avanzado avisa del coste;
+- una vigilancia (bg_watch) se ve como tal: tira, hoja con eventos, notas;
 - el aborto agresivo no toca las tareas ni lo que cuelga de ellas.
 """
 import asyncio
@@ -54,8 +56,25 @@ def unit():
     rows = [(10, 1, 0, "bash"), (11, 10, 0, "make"), (12, 11, 0, "gcc"),
             (20, 1, 0, "otro")]
     keep = B.bg_protected(rows, pids={10})
+    note = lambda d: B.Bridge.bg_note(None, {"content": "x", "details": d})
+    ev = note({"id": 6, "label": "log", "status": "event", "watch": True,
+               "events": 2, "line": "epoch 3"})
+    ex = note({"id": 6, "label": "log", "status": "killed", "watch": True,
+               "reason": "timeout", "events": 4})
+    nz = note({"id": 6, "label": "log", "status": "killed", "watch": True,
+               "reason": "noisy"})
+    fl = note({"id": 6, "label": "log", "status": "failed", "watch": True,
+               "code": 1})
+    print("  notas de vigilancia:", [x["key"] for x in (ev, ex, nz, fl)])
     return [("el aborto agresivo respeta la tarea y todo lo que cuelga",
-             keep == {10, 11, 12})]
+             keep == {10, 11, 12}),
+            ("vigilancia: evento, caducada, ruidosa y fallida, cada una su nota",
+             [x["key"] for x in (ev, ex, nz, fl)]
+             == ["bg_event", "bg_expired", "bg_noisy", "bg_failed"]
+             and ev["args"]["line"] == "epoch 3" and ex["args"]["n"] == 4
+             and nz["level"] == "warn"),
+            ("bg_watch tambien enlaza su fila con la tarea",
+             B.bg_task_id("bg_watch", {"details": {"id": 9}}) == 9)]
 
 
 async def in_page():
@@ -399,36 +418,144 @@ async def in_page():
                 await js("goBack()")
                 await asyncio.sleep(0.4)
 
-                # interruptor: ofrece aplicar las reglas de bash y lo escribe
+                # selector: Apagado / Basico / Avanzado
+                MODE = """(() => { const b = [...document.querySelectorAll(
+                  '#sheetBody .pick')].find(x => x.textContent.includes(
+                  'Tareas en segundo plano')); return b ? b.textContent : null; })()"""
+                ROWS_M = ("[...document.querySelectorAll('#sheetBody .mrow.bgmrow')]"
+                          ".map(b => [b.textContent.trim(), b.classList.contains('sel')])")
+                DLG = """$('#modal').classList.contains('open')
+                  ? [$('#modalTitle').textContent, $('#modalBody').textContent,
+                     !!$('#bgPermCb'), !!($('#bgPermCb') && $('#bgPermCb').checked)]
+                  : null"""
+
+                async def dialog():
+                    for _ in range(30):
+                        d = await js(DLG)
+                        if d:
+                            return d
+                        await asyncio.sleep(0.2)
+
                 await js("closeModal && closeModal();"
                          " sheetStack=[]; paintSheet('functions');"
                          " $('#sheet').classList.add('open')")
                 await asyncio.sleep(0.4)
-                await js("$('#bgTasksSw').click()")
-                dlg = None
-                for _ in range(30):
-                    dlg = await js("$('#modal').classList.contains('open')"
-                                   " ? [$('#modalTitle').textContent,"
-                                   " !!$('#bgPermCb'), $('#bgPermCb') &&"
-                                   " $('#bgPermCb').checked] : null")
-                    if dlg:
-                        break
-                    await asyncio.sleep(0.2)
-                print("  dialogo:", dlg)
-                checks.append(("encender ofrece aplicar las reglas de bash, marcado",
-                               dlg == ["Tareas en segundo plano", True, True]))
+                row0 = await js(MODE)
+                await js("goPage('bgmode')")
+                await asyncio.sleep(0.4)
+                opts = await js(ROWS_M)
+                await js("[...document.querySelectorAll('#sheetBody .mrow.bgmrow')][1].click()")
+                d1 = await dialog()
+                sel_open = await js(ROWS_M)
+                print("  fila=%r opciones=%s dialogo=%s" % (row0, opts, d1))
+                checks += [
+                    ("Funciones: fila del modo, apagado por defecto",
+                     bool(row0) and "| Apagado" in row0),
+                    ("tres modos: Apagado, Basico, Avanzado",
+                     [o[0] for o in opts] == ["Apagado", "Básico", "Avanzado"]
+                     and opts[0][1] is True),
+                    ("Basico ofrece aplicar las reglas de bash, marcado",
+                     bool(d1) and d1[0] == "Tareas en segundo plano"
+                     and d1[2] and d1[3] and "bg_watch" not in d1[1].split("(")[0]),
+                    ("con el dialogo abierto la marca no se mueve",
+                     [o[1] for o in sel_open] == [True, False, False]),
+                ]
                 await js("$('#modalOk').click()")
                 await asyncio.sleep(1.0)
                 with open(cfg, encoding="utf-8") as f:
                     c = json.load(f)
-                st = await js("[state.bgTasks, $('#bgTasksSw').getAttribute("
-                              "'aria-checked')]")
+                st = await js("[state.bgTasks, state.bgWatch]")
+                sel = await js(ROWS_M)
                 checks += [
-                    ("acepta: bg_run queda en shellTools, sin tocar el resto",
-                     c.get("shellTools", {}).get("bg_run")
-                     == {"commandArgument": "command"}
+                    ("acepta: bg_run y bg_watch en shellTools, sin tocar el resto",
+                     all(c.get("shellTools", {}).get(k)
+                         == {"commandArgument": "command"}
+                         for k in ("bg_run", "bg_watch"))
                      and c.get("permission") == {"*": "allow"}),
-                    ("y el interruptor queda encendido", st == [True, "true"]),
+                    ("y queda en Basico", st == [True, False]
+                     and [o[1] for o in sel] == [False, True, False]),
+                ]
+                # avanzado: avisa del coste; los permisos ya estan
+                await js("[...document.querySelectorAll('#sheetBody .mrow.bgmrow')][2].click()")
+                d2 = await dialog()
+                print("  avanzado:", d2)
+                checks.append(("Avanzado avisa: cada evento es un turno",
+                               bool(d2) and "bg_watch" in d2[1]
+                               and "turno completo" in d2[1]
+                               and "reiniciar" in d2[1] and not d2[2]))
+                await js("$('#modalOk').click()")
+                await asyncio.sleep(1.0)
+                st = await js("[state.bgTasks, state.bgWatch]")
+                await js("goBack()")
+                await asyncio.sleep(0.4)
+                row2 = await js(MODE)
+                checks.append(("queda en Avanzado, y la fila lo dice",
+                               st == [True, True] and "| Avanzado" in (row2 or "")))
+
+                # una vigilancia en marcha: tira, hoja y nota
+                await js("closeModal && closeModal(); $('#sheet').classList.remove('open')")
+                for jf in os.listdir(jobs):
+                    if jf.endswith(".json") and jf[0].isdigit():
+                        jj = json.load(open(os.path.join(jobs, jf), encoding="utf-8"))
+                        if jj.get("status") == "running":
+                            jj["status"] = "done"
+                            jj["code"] = 0
+                            jj["ended"] = time.time() * 1000
+                            json.dump(jj, open(os.path.join(jobs, jf), "w", encoding="utf-8"))
+                # el sleeper de arriba ya lo mato Parar: uno nuevo
+                watcher = subprocess.Popen([sys.executable, "-c",
+                                            "import time; time.sleep(60)"])
+                job(jobs, 30, proj.path, "running", pid=watcher.pid,
+                    label="errores en train.log", log="epoch 1\nepoch 2\n")
+                with open(os.path.join(jobs, "30.json"), encoding="utf-8") as f:
+                    jw = json.load(f)
+                jw.update(watch=True, events=2, until=time.time() * 1000 + 300e3)
+                with open(os.path.join(jobs, "30.json"), "w", encoding="utf-8") as f:
+                    json.dump(jw, f)
+                strip = None
+                for _ in range(30):
+                    strip = await js("!$('#bgStrip').hidden && $('#bgStrip .bgline')"
+                                     " ? $('#bgStrip .bgline').textContent : null")
+                    if strip == "Supervisando 1 comando":
+                        break
+                    await asyncio.sleep(0.25)
+                await js("openBgTask(30)")
+                sheet = None
+                for _ in range(30):
+                    sheet = await js("""$('#sheetBody .bglog') ? {st: $('#sheetBody .bgts').textContent,
+                      heads: [...document.querySelectorAll('#sheetBody .shead')].map(e => e.textContent.trim()),
+                      log: $('#sheetBody .bglog').textContent} : null""")
+                    if sheet:
+                        break
+                    await asyncio.sleep(0.25)
+                nt = await js("noteText({key:'bg_event', args:{id:30, label:'log', line:'epoch 3'}})"
+                              " + '|' + noteText({key:'bg_expired', args:{id:30, label:'log', n:4}})")
+                await js("closeModal && closeModal(); $('#sheet').classList.remove('open');"
+                         " send({type:'prompt', message:'bgwatchrow'})")
+                wrow = None
+                for _ in range(30):
+                    wrow = await js("""(() => { const b = document.querySelector(
+                      '#feed .bgtool[data-bg="30"]'); return b ? {t: b.textContent,
+                      shine: !!b.querySelector('.shine'),
+                      grouped: !!b.closest('.toolgroup')} : null; })()""")
+                    if wrow:
+                        break
+                    await asyncio.sleep(0.25)
+                print("  fila bg_watch:", wrow)
+                checks.append(("la fila de bg_watch: Supervisando, con brillo y sola",
+                               bool(wrow) and wrow["t"].startswith("Supervisando")
+                               and wrow["shine"] and not wrow["grouped"]))
+                print("  tira=%r hoja=%s notas=%r" % (strip, sheet, nt))
+                watcher.kill()
+                checks += [
+                    ("la tira de una vigilancia dice Supervisando",
+                     strip == "Supervisando 1 comando"),
+                    ("su hoja: estado con eventos y la salida como Eventos",
+                     bool(sheet) and sheet["st"].startswith("supervisando")
+                     and sheet["st"].endswith("2 eventos") and "Eventos" in sheet["heads"]
+                     and "epoch 2" in sheet["log"]),
+                    ("notas de evento y de caducidad en el idioma de la pagina",
+                     nt == "tarea #30 log: epoch 3|tarea #30 log: vigilancia agotada (4 eventos)"),
                 ]
                 problems = [x for x in p.problems if "favicon" not in x[1]]
                 checks.append(("sin fallos en consola", not problems))

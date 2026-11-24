@@ -343,16 +343,19 @@ def turn(text, nimg=0):
         out({"type": "agent_end", "messages": [], "willRetry": False})
         out({"type": "agent_settled"})
         return
-    if "bgrunrow" in text:    # el agente lanza una tarea entre dos lecturas
+    if "bgrunrow" in text or "bgwatchrow" in text:
+        # el agente lanza una tarea (o una vigilancia) entre dos lecturas
+        bgw = "bgwatchrow" in text
         out({"type": "agent_start"})
         out({"type": "message_start",
              "message": {"role": "assistant", "content": []}})
         for cid, name, args, res in (
                 ("r1", "read", {"path": "a.py"}, {"content": [
                     {"type": "text", "text": "x"}]}),
-                ("b1", "bg_run", {"command": "make all", "label": "tarea 1"},
+                ("b1", "bg_watch" if bgw else "bg_run",
+                 {"command": "make all", "label": "tarea 1"},
                  {"content": [{"type": "text", "text": "Started task #1"}],
-                  "details": {"id": 1}}),
+                  "details": {"id": 30 if bgw else 1}}),
                 ("r2", "read", {"path": "b.py"}, {"content": [
                     {"type": "text", "text": "y"}]})):
             out({"type": "tool_execution_start", "toolCallId": cid,

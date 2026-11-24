@@ -876,14 +876,16 @@ of optional switches, each remembered per browser.
     only while this is on; off by default. The tool's description adds a
     little over a hundred tokens to every request. Stored by the bridge
     (`sendFile` in `state.json`); applies after a restart.
-  - **Background tasks**: the agent can start a long command (a build, the
+  - **Background tasks** (*Off*, *Basic* or *Advanced*): the agent can start a long command (a build, the
     test suite, flashing a board) without waiting for it, keep working or
     answer you meanwhile, and gets a message when it ends, which starts a turn
     if it was idle. Ask "how is the build going?" and it reads the task's
     output. pi remote's own extension (`extensions/background.ts`), loaded
     with `pi -e` only while this is on, gives it `bg_run`, `bg_list`, `bg_log`
     (cleaned of colours and progress bars, optionally filtered), `bg_wait`
-    (up to two minutes) and `bg_kill`. While any task runs, one line of text at
+    (up to 30 seconds) and `bg_kill`. To wait for a condition (a server
+    answers, a log reports an epoch) its description suggests a loop that
+    ends when the condition holds, so the agent is told once. While any task runs, one line of text at
     the bottom of the chat says how many ("1 task running"); tap it (or `/tasks`) for
     the project's tasks: *Running*, each with a stop button, and *Finished*,
     newest first, foldable, with each task's output a tap away. In the chat,
@@ -910,6 +912,17 @@ of optional switches, each remembered per browser.
       are kept for seven days in `~/.pi/agent/pi-remote-jobs`.
     - Tasks are detached from pi: switching project or restarting pi does not
       stop them, and the next pi picks them up from disk.
+    - **Advanced** adds `bg_watch`: the agent watches a command, and every
+      new line it prints (checked every 2 s; lines that arrive together go
+      as one message) reaches the agent and wakes it, until the command
+      ends. Meant for repeated events, such as each epoch of a training or
+      each error in a log, and for fast or API models: every event is a full
+      turn. A watch stops after 5 minutes by default (30 at most) and the
+      agent is told so it can start it again; more than six events in a
+      minute stop it too. Events count towards the limit of successive
+      wake-ups. The bridge starts pi with `PI_BG_WATCH=1` only in this mode;
+      the line at the bottom says *Watching 1 command*, and the task sheet
+      counts the events. The permissions offer covers `bg_watch` as well.
   - **Notifications**: a local notification, with the last reply as its body,
     when a turn ends while the tab is hidden. The browser's own; no third
     parties.
@@ -950,7 +963,8 @@ sees; each of these is a switch in Functions, off until turned on:
 - **Ask the user**: one tool, `ask_user`.
 - **Background tasks**: five tools (`bg_run`, `bg_list`, `bg_log`,
   `bg_wait`, `bg_kill`), and a message in the conversation each time a task
-  ends, which also starts a turn.
+  ends, which also starts a turn. *Advanced* adds a sixth, `bg_watch`, and a
+  message (and a turn) for each event it watches.
 - **Send files**: one tool, `send_file`.
 
 Tool descriptions travel with every request, so each switch costs some
