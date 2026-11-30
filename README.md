@@ -121,6 +121,8 @@ the fonts, all served locally so the page never calls out to anyone.
 | `PI_SUGGEST_DEADLINE` | `45` | total seconds spent retrying until three valid suggestions arrive (at most 5 calls) |
 | `PI_PAIR_WAIT` | `120` | seconds a device scanned from *Connect device* waits for the PC to approve it |
 | `PI_TTS_DIR` | `voice/` | where the voice model is downloaded |
+| `PI_UPLOAD_DIR` | `~/.pi/agent/pi-remote-uploads` | where files sent from the phone (+ > Files) are saved, one folder per project |
+| `PI_UPLOAD_MAX` | `104857600` | largest file accepted from the phone, in bytes (100 MB) |
 | `PI_MODELS_JSON` | none | explicit path to `models.json`, overriding `PI_AGENT_DIR` |
 | `PI_WEB_HOST` | `0.0.0.0` | bind address |
 | `PI_WEB_PORT` | `8770` | port |
@@ -655,7 +657,8 @@ argument: write a session name, then put `/name` before it. On a phone, a
 command that opens a dialog or a sheet hides the keyboard first, so it is
 never covered. The same **+** menu attaches an image (paste one, pick it
 from the device, or take a photo with the phone's camera) for a model that
-can see; it rides along with your next message. Images over 2048 px are
+can see; it rides along with your next message. **Files** sends any
+file to the PC (see [The transcript](#the-transcript)). Images over 2048 px are
 scaled down before they are sent. In the chat, tapping a sent image opens it
 full screen, with pinch zoom. Images the agent looks at (a `read` of a PNG,
 say a screenshot it just took) show as thumbnails under the folded row of
@@ -679,6 +682,29 @@ Only audio, video, PDF and raster images are served inline; every other type
 (HTML, SVG...) is sent as a download, so it never runs in the page. A file
 that was moved or deleted shows struck through. Like the rest of the bridge,
 whoever has the token can fetch these files.
+
+Files go the other way too. **+ > Files** picks any files on the phone; each
+one uploads as soon as it is picked (`POST /api/upload`, raw body, up to 100
+MB) and shows as a card with its progress above the composer. They are saved
+on the PC **outside the project**, in `~/.pi/agent/pi-remote-uploads/<project>/`,
+so the repository stays clean, under a safe name (a repeated name gets
+` (2)`). On send, your message shows the files as square cards, and the
+prompt pi receives ends with their absolute paths:
+
+```
+[Attached files]
+C:\Users\<you>\.pi\agent\pi-remote-uploads\my-app-1a2b3c4d\report.pdf
+```
+
+An image attached with **Image**, the camera or a paste arrives both ways
+too: the model sees it (downscaled), and the original is uploaded the same
+way, so its path closes the message and the agent can copy or move it ("put
+it on the desktop"). In the chat it shows once, as an image. The agent reads
+them with its own tools. Reopening the session shows the
+cards again instead of that block. The prompt command takes the uploaded
+files as `files: [<key>, ...]` and the originals of attached images as
+`imageFiles: [<key>, ...]` (path only, no card); the bridge only accepts keys of files in the
+upload folder.
 
 <p align="center">
   <img src="docs/commands.png" width="860"
@@ -971,7 +997,8 @@ Tool descriptions travel with every request, so each switch costs some
 tokens per turn. Other features ask the model too, but in a separate call
 that never enters the conversation: response suggestions, the summary on
 stop, and auto-naming (only the resulting title is saved, as the session's
-name). Macros expand into your own message, as you wrote them.
+name). Macros expand into your own message, as you wrote them. Files sent from the
+phone add their paths to the end of your message, as shown above.
 
 ## Security
 
@@ -1005,6 +1032,10 @@ name). Macros expand into your own message, as you wrote them.
   any request carrying proxy headers (`X-Forwarded-For`, `Forwarded`,
   `X-Real-IP`, `Tailscale-User-Login`) counts as not local, since behind a
   proxy every client looks like the PC.
+- Uploads need the token (and are refused when it is `off`), are capped at
+  100 MB, are streamed to a temporary file and renamed only once complete,
+  and land in the upload folder only: the name is stripped of any path and
+  of characters Windows does not allow.
 - The manifest, the service worker and the icons are the shell, not data, so
   they are served without a token; everything that acts still needs one.
 

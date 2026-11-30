@@ -49,9 +49,9 @@ async def main():
                 # los macros se anadieron al menu: se lanzan desde donde
                 # estas cuando se te ocurre usarlos, el compositor
                 # orden: lo que se escribe (comandos, macros) y luego lo
-                # que se adjunta (imagen, camara)
-                ("con Commands, Macros, Image y Camara, en ese orden",
-                 pop[2] == "commands,macros,image,camera"),
+                # que se adjunta (imagen, camara, archivos)
+                ("con Commands, Macros, Image, Camara y Archivos, en ese orden",
+                 pop[2] == "commands,macros,image,camera,files"),
                 ("cada item con su titulo", "|" in pop[3]
                  and all(pop[3].split("|"))),
                 ("y su icono", pop[4] is True),

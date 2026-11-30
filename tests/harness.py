@@ -30,6 +30,10 @@ WS_URL = "ws://127.0.0.1:%d/ws?token=%s" % (PORT, TOKEN)
 PID = os.getpid()
 LOG_PATH = Path(tempfile.gettempdir()) / ("pi_bridge_%d.log" % PID)
 STATE_PATH = Path(tempfile.gettempdir()) / ("pi_state_%d.json" % PID)
+# las subidas (+ > Archivos, y el original de cada imagen) nunca a la
+# carpeta real de ~/.pi/agent; un probe puede fijar la suya antes
+UPLOAD_PATH = Path(os.environ.get("PI_UPLOAD_DIR")
+                   or Path(tempfile.gettempdir()) / ("pi_uploads_%d" % PID))
 
 sys.path.insert(0, str(ROOT))
 
@@ -79,7 +83,7 @@ def bridge_env(state=None, extra=None):
                # sin red: la comprobacion de version sale a GitHub, y 60
                # puentes por pasada agotarian su limite por IP (tambien el
                # del puente real). update_probe la enciende contra un fake
-               PI_UPDATE_CHECK="off")
+               PI_UPDATE_CHECK="off", PI_UPLOAD_DIR=str(UPLOAD_PATH))
     if extra:
         env.update(extra)
     return env
@@ -123,6 +127,8 @@ class Bridge:
             self.proc.kill()
         if self.cleanup and self.state.exists():
             self.state.unlink()
+        if self.cleanup and "pi_uploads_" in UPLOAD_PATH.name:
+            shutil.rmtree(UPLOAD_PATH, ignore_errors=True)
 
 
 def norm(s):

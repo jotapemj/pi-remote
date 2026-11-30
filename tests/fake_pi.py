@@ -274,6 +274,13 @@ def orphan_turn():
 
 
 def turn(text, nimg=0):
+    if "[Attached files]" in text:   # upload_probe: devuelve lo que le llego
+        echo = "RECIBIDO:%d:" % nimg + json.dumps(text)
+        out({"type": "agent_start"})
+        say([echo], echo)
+        out({"type": "agent_end", "messages": [], "willRetry": False})
+        out({"type": "agent_settled"})
+        return
     if nimg:
         image_turn(nimg)
         return

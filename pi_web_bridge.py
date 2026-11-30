@@ -1415,6 +1415,101 @@ def files_of(name, result):
     return [c for c in map(file_card, fl[:10]) if c]
 
 
+# Archivos que el usuario sube desde el movil (menu + > Archivos). Fuera del
+# proyecto (decision de JP): el repo queda limpio y el agente recibe la ruta
+# absoluta al final del prompt, en un bloque que el historial reconoce.
+UPLOAD_ROOT = Path(os.environ.get("PI_UPLOAD_DIR")
+                   or (AGENT_DIR / "pi-remote-uploads"))
+UPLOAD_MAX = int(os.environ.get("PI_UPLOAD_MAX") or 100 * 1024 * 1024)
+UPLOAD_HEAD = "[Attached files]"
+UPLOAD_RE = re.compile(r"(?:\A|\n\n)\[Attached files\]\n((?:[^\n]+\n?)+)\Z")
+WIN_RESERVED = re.compile(r"^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$", re.I)
+
+
+def upload_dir(cwd):
+    """Una carpeta por proyecto: nombre legible + hash de la ruta entera."""
+    base = re.sub(r"[^\w.-]+", "-", Path(cwd).name).strip("-.") or "project"
+    h = hashlib.sha1(os.path.normcase(os.path.abspath(cwd))
+                     .encode("utf-8")).hexdigest()[:8]
+    return UPLOAD_ROOT / ("%s-%s" % (base[:40], h))
+
+
+def safe_name(name):
+    """Nombre del movil -> nombre valido en Windows, sin rutas."""
+    n = re.split(r"[\\/]", str(name or ""))[-1]
+    n = re.sub(r'[<>:"|?*\x00-\x1f]', "_", n).strip().rstrip(". ")
+    if not n or n in (".", ".."):
+        n = "file"
+    if WIN_RESERVED.match(n):
+        n = "_" + n
+    stem, ext = os.path.splitext(n)
+    if len(n) > 120:
+        n = stem[:120 - len(ext[:12])] + ext[:12]
+    return n
+
+
+def unique_path(d, name):
+    stem, ext = os.path.splitext(name)
+    p, i = d / name, 2
+    while p.exists():
+        p, i = d / ("%s (%d)%s" % (stem, i, ext)), i + 1
+    return p
+
+
+def is_upload(fp):
+    """La ruta cae dentro de la carpeta de subidas (resuelta)."""
+    try:
+        root = os.path.normcase(os.path.realpath(UPLOAD_ROOT))
+        return os.path.normcase(os.path.realpath(fp)).startswith(root + os.sep)
+    except (OSError, ValueError):
+        return False
+
+
+def upload_cards(keys):
+    """Claves que manda el cliente -> tarjetas, solo de ficheros subidos."""
+    out = []
+    for k in (keys if isinstance(keys, list) else [])[:20]:
+        fp = file_get(k) if isinstance(k, str) and re.fullmatch(
+            r"[0-9a-f]{20}", k) else None
+        if fp and is_upload(fp):
+            c = file_card({"path": fp})
+            if c:
+                c["path"] = fp
+                out.append(c)
+    return out
+
+
+def with_uploads(text, cards):
+    """El prompt que ve pi: el texto y, al final, las rutas."""
+    if not cards:
+        return text
+    block = UPLOAD_HEAD + "\n" + "\n".join(c["path"] for c in cards)
+    return (text + "\n\n" + block) if text else block
+
+
+def drop_image_cards(cards, n):
+    """Las ultimas n fichas de imagen son las fotos del mensaje (van ya
+    como imagen): fuera, para no pintarlas dos veces."""
+    out = list(cards)
+    for i in range(len(out) - 1, -1, -1):
+        if n <= 0:
+            break
+        if out[i].get("kind") == "image":
+            out.pop(i)
+            n -= 1
+    return out
+
+
+def split_uploads(text):
+    """Al reves, para el historial: (texto, tarjetas)."""
+    m = UPLOAD_RE.search(text or "")
+    if not m:
+        return text, []
+    cards = [c for c in (file_card({"path": p.strip()})
+                         for p in m.group(1).splitlines() if p.strip()) if c]
+    return text[:m.start()], cards
+
+
 # Metadatos de audio para el reproductor, con stdlib (sin mutagen): WAV por
 # `wave`, MP3 por ID3v2 + cabecera del primer frame, FLAC por STREAMINFO y
 # comentarios Vorbis. Lo demas: solo el formato; el cliente pone el bitrate
@@ -5220,13 +5315,18 @@ class Bridge:
 
             if role == "user":
                 text = SUGGEST_HINT_RE.sub("", text_of(m.get("content")))
+                text, ups = split_uploads(text)
                 imgs = images_of(m.get("content"))
+                ups = drop_image_cards(ups, len(imgs))
                 # el prompt inyectado del resumen-al-parar no es del usuario;
                 # una foto sin texto si lo es
-                if (text.strip() or imgs) and not is_stop_summary(text):
+                if ((text.strip() or imgs or ups)
+                        and not is_stop_summary(text)):
                     item = {"kind": "user", "text": text, "t": stamp}
                     if imgs:
                         item["images"] = imgs
+                    if ups:
+                        item["files"] = ups
                     add(item)
 
             elif role == "assistant":
@@ -5521,7 +5621,11 @@ class Bridge:
         if t == "prompt":
             text = (msg.get("message") or "").strip()
             images = msg.get("images") or []
-            if not text and not images:
+            ups = upload_cards(msg.get("files"))
+            # imagenes: el original tambien se guardo; su ruta va al prompt
+            # pero en el chat ya se ven como imagen (sin ficha)
+            iups = upload_cards(msg.get("imageFiles"))
+            if not text and not images and not ups:
                 return
             if self.switching and time.monotonic() - self.switching < 30:
                 self.held.append(msg)        # sale al cargar el historial
@@ -5535,6 +5639,9 @@ class Bridge:
             item = {"kind": "user", "text": text}
             if images:
                 item["images"] = images
+            if ups:
+                item["files"] = [{k: v for k, v in c.items() if k != "path"}
+                                 for c in ups]
             self.push(item)
             # sugerencias: el diseno viejo pegaba la instruccion al prompt y
             # el modelo tenia que cerrar el turno con marcadores; se rompía
@@ -5544,7 +5651,8 @@ class Bridge:
             self.last_answer_text = ""       # turno fresco, sin respuesta
             self.suggest_wanted = bool(msg.get("suggest")) and bool(text)
             self.suggest_chain = self.suggest_wanted
-            cmd = {"type": "prompt", "message": text}
+            cmd = {"type": "prompt",
+                   "message": with_uploads(text, ups + iups)}
             if images:
                 cmd["images"] = images       # pi acepta images en el prompt
             if self.state["running"]:
@@ -5564,12 +5672,17 @@ class Bridge:
 
         if t == "steer":
             images = msg.get("images") or []
+            ups = upload_cards(msg.get("files"))
             item = {"kind": "user", "text": msg.get("message", ""),
                     "steer": True}
             if images:
                 item["images"] = images
+            if ups:
+                item["files"] = [{k: v for k, v in c.items() if k != "path"}
+                                 for c in ups]
             self.push(item)
-            cmd = {"type": "steer", "message": msg.get("message", "")}
+            cmd = {"type": "steer",
+                   "message": with_uploads(msg.get("message", ""), ups)}
             if images:
                 cmd["images"] = images
             self.send_pi(cmd)
@@ -6698,6 +6811,54 @@ async def tts_start(request: Request, token: str = Query("")):
     key, n = await asyncio.to_thread(pi_tts.start, text,
                                      str(body.get("voice") or ""), speed)
     return {"key": key, "n": n}
+
+
+@app.post("/api/upload")
+async def upload(request: Request, token: str = Query(""),
+                 name: str = Query("")):
+    """Un archivo del movil al PC (menu + > Archivos), cuerpo crudo en
+    streaming. Va a la carpeta de subidas del proyecto abierto, nunca al
+    proyecto. Devuelve la tarjeta; el prompt la referencia por su clave."""
+    if not good_token(token) or READ_ONLY:
+        return JSONResponse({"error": "bad token"}, status_code=403)
+    if not bridge.cwd:
+        return JSONResponse({"error": "no project"}, status_code=409)
+    try:
+        declared = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        declared = 0
+    if declared > UPLOAD_MAX:
+        return JSONResponse({"error": "too big"}, status_code=413)
+    d = upload_dir(bridge.cwd)
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=d, suffix=".part")
+    except OSError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+    size, ok = 0, False
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > UPLOAD_MAX:
+                    break
+                fh.write(chunk)
+            else:
+                ok = True
+        if not ok:
+            return JSONResponse({"error": "too big"}, status_code=413)
+        dest = unique_path(d, safe_name(name))
+        os.replace(tmp, dest)
+    except Exception as exc:            # cliente cortado, disco lleno...
+        return JSONResponse({"error": str(exc)[:200]}, status_code=400)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    card = file_card({"path": str(dest)})
+    return card or JSONResponse({"error": "lost"}, status_code=500)
 
 
 @app.get("/api/tts/{key}/{i}")
