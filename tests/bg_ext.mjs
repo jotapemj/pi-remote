@@ -263,6 +263,20 @@ ok("mas de 6 eventos en un minuto: se para y pide afinar el filtro",
    && mod.readJob(idn).status === "killed", fn && fn.m);
 await hw.session_shutdown[0]({}, ctx());
 
+// --- sin huerfanos: lo que el comando suelta del padre muere con la tarea.
+// bg_probe.py busca luego los sleep marcados (4242917/8) en la tabla del SO
+answer = "Allow once";
+const done = (id) => mod.refresh(mod.readJob(id)).status !== "running";
+const ro1 = await run("bg_run", { command: "( sleep 4242917 & ); sleep 30" });
+await sleep(1500);
+r = await run("bg_kill", { id: ro1.details.id });
+ok("huerfanos: bg_kill para la tarea", out(r).startsWith("Stopped"), out(r));
+const ro2 = await run("bg_run", { command: "( sleep 4242918 & ); sleep 1; echo fin" });
+for (let k = 0; k < 40 && !done(ro2.details.id); k++) await sleep(250);
+ok("huerfanos: la tarea que suelta un proceso termina bien",
+   mod.readJob(ro2.details.id).status === "done", mod.readJob(ro2.details.id));
+await sleep(1500);                     // el supervisor barre al salir
+
 console.log(JSON.stringify(checks));
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(0);

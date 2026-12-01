@@ -1941,6 +1941,9 @@ def save_ask_user(on):
 # puente la lee para el panel, la para desde el panel y avisa con una nota
 # cuando llega el mensaje que la extension manda al agente al terminar.
 BG_EXT = HERE / "extensions" / "background.ts"
+# cada tarea corre bajo este supervisor (Job Object / subreaper): lo que se
+# suelte del padre muere con la tarea, no queda huerfano
+BG_LAUNCH = HERE / "extensions" / "bg_launch.py"
 BG_KIND = "pi-remote:bg"
 BG_RECENT = 15 * 60              # una terminada sigue en el panel 15 min
 PERM_PKG = (Path.home() / ".pi" / "agent" / "npm" / "node_modules"
@@ -2164,7 +2167,17 @@ def bg_stop(cwd, jid):
         return "no such task in this project"
     if bg_view(j)["status"] != "running":
         return None
-    kill_tree(int(j["pid"]))
+    pid = int(j["pid"])
+    if os.name != "nt":                 # SIGTERM al grupo: el supervisor barre
+        import signal                   # lo escapado antes del SIGKILL
+        try:
+            os.killpg(pid, signal.SIGTERM)
+            for _ in range(30):
+                os.kill(pid, 0)
+                time.sleep(0.1)
+        except OSError:
+            pass
+    kill_tree(pid)
     j.update(status="killed", code=None, ended=time.time() * 1000,
              notified=True)
     try:
@@ -4360,6 +4373,9 @@ class Bridge:
         env.pop("PI_BG_WATCH", None)
         if bgw:                         # modo avanzado: bg_watch
             env["PI_BG_WATCH"] = "1"
+        if bgx and BG_LAUNCH.is_file():  # supervisor: tareas sin huerfanos
+            env["PI_BG_PYTHON"] = sys.executable
+            env["PI_BG_LAUNCHER"] = str(BG_LAUNCH)
         sfx = read_send_file() and SEND_EXT.is_file()
         if sfx:                         # pasar ficheros al chat
             args += ["-e", str(SEND_EXT)]

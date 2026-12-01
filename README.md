@@ -938,6 +938,16 @@ of optional switches, each remembered per browser.
       are kept for seven days in `~/.pi/agent/pi-remote-jobs`.
     - Tasks are detached from pi: switching project or restarting pi does not
       stop them, and the next pi picks them up from disk.
+    - **No orphans.** Each task runs under a small supervisor
+      (`extensions/bg_launch.py`, stdlib only) that contains everything the
+      command starts, even processes that detach from their parent
+      (`( cmd & )`, `nohup … &`): stopping the task, or the task ending, ends
+      them too. On Windows it is a Job Object that kills the whole job when
+      the supervisor goes; on Linux the supervisor is a child subreaper;
+      on macOS it kills the process group plus every descendant it saw.
+      The bridge passes its own Python and the script as `PI_BG_PYTHON` and
+      `PI_BG_LAUNCHER`; without them the extension runs bash directly, as
+      before.
     - **Advanced** adds `bg_watch`: the agent watches a command, and every
       new line it prints (checked every 2 s; lines that arrive together go
       as one message) reaches the agent and wakes it, until the command

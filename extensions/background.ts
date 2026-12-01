@@ -122,6 +122,14 @@ export function bashPath(): string {
 	return "bash";
 }
 
+/** pi remote's supervisor (bg_launch.py) when it passes both paths: it
+ * contains whatever the task detaches, so stopping it leaves no orphans.
+ * Without them, bash runs directly (as before). */
+function launcher(): string[] {
+	const py = process.env.PI_BG_PYTHON, l = process.env.PI_BG_LAUNCHER;
+	return py && l && fs.existsSync(py) && fs.existsSync(l) ? [py, l] : [];
+}
+
 function alive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
@@ -230,9 +238,11 @@ export function startJob(command: string, cwd: string, label?: string,
 	// subshell keeps an `exit` inside it from skipping the exit-code line.
 	// bash redirects the output itself: on Windows a detached Git Bash could
 	// not write to a file handle passed by Node (every echo failed)
+	const argv = [...launcher(), bashPath(),
+		"-c", '( eval "$PI_BG_CMD" ) > "$PI_BG_LOG" 2>&1 < /dev/null; echo $? > "$PI_BG_CODE"'];
 	const child = spawn(
-		bashPath(),
-		["-c", '( eval "$PI_BG_CMD" ) > "$PI_BG_LOG" 2>&1 < /dev/null; echo $? > "$PI_BG_CODE"'],
+		argv[0],
+		argv.slice(1),
 		{
 			cwd,
 			detached: true,
