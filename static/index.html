@@ -2828,6 +2828,12 @@ body,.plate,.readout,footer,.tool,.ask,.pick{
   to{background-position:calc(var(--p1, 300px) - var(--sx, 0px))
                          calc(0px - var(--sy, 0px))}}
 @media (prefers-reduced-motion: reduce){ .skel::after{animation:none} }
+/* tabla a medio llegar: tres barras hasta que cierra (como la app de
+   Claude). Cada token rehace el DOM: la fase de la onda sale del reloj
+   (--ad), no del nodo, o reempezaria en cada delta */
+.tskel{display:flex;flex-direction:column;gap:14px;margin:.7em 0;--bh:64px}
+.tskel .skel{height:12px;border-radius:999px}
+.tskel .skel::after{animation-delay:var(--ad, 0s)}
 /* detalle de paquete: tamano fijo — el skeleton y el contenido comparten
    la misma caja, y el dialogo no salta al terminar de cargar. El cuerpo
    rellena hasta los botones, que se quedan en su sitio final */
@@ -3876,6 +3882,31 @@ function block(src){
     return out;
   }).join("");
 }
+/* tabla abierta al final del texto en streaming: indice de su primera fila
+   o -1. Abierta = el ultimo bloque (tras el ultimo \n\n) acaba en filas |
+   seguidas; una linea sin | o una en blanco la cierran. Dentro de un
+   bloque de codigo sin cerrar no hay tabla */
+function openTable(t){
+  if((t.match(/```/g) || []).length % 2) return -1;
+  const i = t.lastIndexOf("\n\n"), start = i < 0 ? 0 : i + 2;
+  const ls = t.slice(start).split("\n");
+  const k = ls.findIndex(l => l.trimStart().startsWith("|"));
+  if(k < 0 || !ls.slice(k).every(l => l.trimStart().startsWith("|") || !l.trim()))
+    return -1;
+  return start + ls.slice(0, k).reduce((n, l) => n + l.length + 1, 0);
+}
+function tskel(){
+  const ad = -(performance.now() % 2200) + "ms";
+  return `<div class="tskel" aria-hidden="true" style="--ad:${ad}">`
+    + [40, 90, 70].map((w, k) =>
+        `<span class="skel" style="width:${w}%;--sy:${k * 26}px"></span>`).join("")
+    + `</div>`;
+}
+// md del texto en vivo: la tabla que aun llega, en barras
+function mdLive(t, streaming){
+  const k = streaming ? openTable(t) : -1;
+  return k < 0 ? md(t) : md(t.slice(0, k)) + tskel();
+}
 function md(src){
   const store = [];
   const held = String(src).replace(/```[\s\S]*?```|`[^`\n]+`/g, m => {
@@ -4367,7 +4398,7 @@ function html(it){
   }
   if(it.kind === "assistant")
     return `<div class="said${it.streaming ? " stream" : ""}" data-body>`
-      + `${md(visibleText(it.text, it.streaming))}${tail(it)}</div>`;
+      + `${mdLive(visibleText(it.text, it.streaming), it.streaming)}${tail(it)}</div>`;
   if(it.kind === "note")
     return `<div class="note ${it.level||""}${it.key==="compacting"?" busy":""}">`
          + ico(NOTE_ICON[it.level] || "info")
@@ -6340,7 +6371,8 @@ function connect(){
         renderBlock(el);                 // parrafo a parrafo, oculta el en curso
       } else {
         const body = el.querySelector("[data-body]");
-        if(body) body.innerHTML = md(visibleText(el.__item.text, el.__item.streaming)) + tail(el.__item);
+        if(body) body.innerHTML = mdLive(visibleText(el.__item.text, el.__item.streaming),
+                                         el.__item.streaming) + tail(el.__item);
         else el.innerHTML = html(el.__item);
       }
       keepDown(was);
@@ -9068,7 +9100,8 @@ function renderBlock(el){
   let body = el.querySelector("[data-body]");
   if(!body){ el.innerHTML = html(it); body = el.querySelector("[data-body]"); }
   if(!body) return;
-  body.innerHTML = commit ? md(visibleText(commit, true)) : "";
+  body.innerHTML = (commit ? md(visibleText(commit, true)) : "")
+    + (it.streaming && openTable(text) >= 0 ? tskel() : "");
   typeBlocks(el, it._blockCount || 0);
 }
 function fadeNewBlocks(el, from){ typeBlocks(el, from || 0); }
@@ -9079,13 +9112,15 @@ function typeBlocks(el, from){
   const q = it._type || (it._type = {});
   let t = performance.now();
   for(const k in q) t = Math.max(t, q[k][0] + q[k][1]);
-  for(let k = from; k < body.children.length; k++){
+  const n = body.children.length
+    - (body.lastElementChild && body.lastElementChild.classList.contains("tskel") ? 1 : 0);
+  for(let k = from; k < n; k++){
     if(q[k]) continue;
     const len = body.children[k].textContent.length;
     const dur = Math.min(TYPE_MAX, Math.max(TYPE_MIN, len / TYPE_CPS * 1000));
     q[k] = [t, dur]; t += dur;
   }
-  it._blockCount = body.children.length;
+  it._blockCount = n;
   if(!typeApply(el) || el._typing) return;
   el._typing = true;
   requestAnimationFrame(function step(){
