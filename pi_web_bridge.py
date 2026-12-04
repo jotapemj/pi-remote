@@ -6987,6 +6987,10 @@ async def ws_endpoint(ws: WebSocket, token: str = Query("")):
     try:
         while True:
             msg = await ws.receive_json()
+            # el cliente vuelve de segundo plano y pregunta si el socket vive
+            if isinstance(msg, dict) and msg.get("type") == "ping":
+                await ws.send_json({"type": "pong"})
+                continue
             if isinstance(msg, dict) and msg.get("type") == "pair_answer":
                 # solo una pestana de ESTE PC aprueba; del movil se ignora
                 if local:

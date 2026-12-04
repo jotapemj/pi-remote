@@ -1060,6 +1060,18 @@ The script spawns `pi --mode rpc` and owns its stdin and stdout. Events
 messages to you; what you send becomes `prompt`, `steer` or `abort` commands.
 A `prompt` or `steer` can carry attached images for a model with vision.
 
+On connect the page gets a `snapshot` of the conversation, then each change.
+A phone freezes the page in the background and the socket dies, which a web
+page cannot prevent. On return the page sends `{"type":"ping"}` and the
+bridge answers `{"type":"pong"}`. Without an answer within 1.5 s the page
+reconnects at once. A snapshot of the same conversation is merged into what
+is already drawn, not redrawn, so a quick return shows nothing. Only a cut
+longer than 1.5 s shows it: the line under the title, normally the project
+name, reads *no link* with the seconds, and the chat dims. Until the first
+snapshot arrives the page never claims there is no project. The title keeps
+breathing while the socket is still trying. Only once it has dropped and 8 s
+have passed does a *No link* card offer a retry.
+
 It cannot attach to a pi already running in a terminal: a process has one
 stdin. What is shared is the session file on disk, so a session started in the
 terminal can be opened here and the other way round. One writer at a time.

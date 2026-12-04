@@ -17,7 +17,7 @@ checks = [
      'id="rail"' in body and 'id="recents"' in body and ".rail.on{" in css),
     ("boton add project", 'id="addBtn"' in body and ".addp{" in css),
     ("hueco vacio centrado y pulsable",
-     "left:50%; top:50%" in css and 'el.onclick = () => browse("")' in h),
+     "left:50%; top:50%" in css and '"proj" ? () => browse("")' in h),
     ("dialogo con fondo desenfocado", "backdrop-filter:blur(7px)" in css),
     ("help y about", "function helpModal()" in h and "function aboutModal()" in h),
     ("Jotapeveloper 2026", "Jotapeveloper 2026" in h),

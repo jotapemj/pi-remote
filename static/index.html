@@ -363,6 +363,9 @@ html.booted .curtain:not(.restarting):not(.pairing){display:none}
   transition:opacity .3s ease, height .28s cubic-bezier(.32,.72,0,1);
 }
 .plate .sub.on{opacity:1;height:18px}
+/* corte con el chat pintado: la linea del proyecto dice cuanto lleva */
+.plate .sub.linkoff{color:var(--amber);font-family:var(--mono);
+  font-size:12px;font-variant-numeric:tabular-nums}
 /* version nueva sin leer: punto ambar en el engranaje, hasta abrir las
    notas de esa version (no se queda molestando para siempre) */
 #menuBtn{position:relative}
@@ -2176,6 +2179,11 @@ main:has(#spin) .empty{display:none}
 .empty:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 .empty b{display:block;font:700 12px/1.4 var(--sans);color:var(--amber);
   letter-spacing:.06em;text-transform:uppercase;margin-bottom:7px}
+/* enlace con el puente: arrancando sin respuesta, tarjeta de reintento */
+.linkcard .lretry{display:inline-block;margin-top:8px;
+  font:400 11.5px/1.4 var(--mono);font-variant-numeric:tabular-nums}
+#feed{transition:opacity .4s ease}
+body.offline #feed{opacity:.55}
 
 /* ---------- side rail: projects ---------- */
 .scrim{position:fixed;inset:0;background:var(--veil);z-index:25;
@@ -3097,6 +3105,11 @@ let ws, state = {}, nodes = new Map(), tick = null, CWD = "";
 // de la que dejas y se carga el de la que abres. pendingPrefill lo usa el fork.
 let drafts = {}, curDraftKey = null, pendingPrefill = null;
 let firstSnap = true;
+// enlace con el puente (ver connect): arriba, que paint/emptyState los leen
+// antes de que corra la seccion del socket (TDZ)
+let backoff = 500, retryT = null, retryAt = 0, pongT = null, openT = null;
+let linkDownAt = 0, linkT = null, linkFails = 0, linkShown = false;
+const LINK_GRACE = 1500, OFFLINE_AFTER = 8000, PONG_WAIT = 1500, CONNECT_WAIT = 3000;
 
 /* ---------- material icons, apache 2.0 ---------- */
 const ICONS = {
@@ -4783,7 +4796,7 @@ function paint(){
   $("#send").disabled = !has || ro;
   box.contentEditable = ro ? "false" : "true";
   phDefault = ro ? T("noToken")
-                 : (has ? T("ask") : T("pickFirst"));
+                 : (has ? T("ask") : firstSnap ? T("linkWait") : T("pickFirst"));
   applyPh();
 
   if(!has){
@@ -4801,8 +4814,9 @@ function paint(){
       // llega luego con /name (autonombrado o manual)
       title(T("untitled"));
     }
-    $("#sub").firstElementChild.textContent =
-      CWD.split(/[\\/]/).filter(Boolean).pop() || CWD;
+    if(!linkShown)                       // cortado: ahi va "sin enlace"
+      $("#sub").firstElementChild.textContent =
+        CWD.split(/[\\/]/).filter(Boolean).pop() || CWD;
     $("#sub").classList.add("on");
     // procedencia: si el proyecto confiado trae overrides, son suyos
     const ps = state.projSettings || {};
@@ -4935,26 +4949,37 @@ function spinner(on){
   el.id = "spin"; el.className = "spin";
   el.innerHTML = "<span>pi remote</span>";
   main.appendChild(el);
-  spinTimer = setTimeout(()=> spinner(false), 8000);   // por si nunca llega
+  // por si nunca llega; arrancando, solo si el enlace falla (la tarjeta)
+  spinTimer = setTimeout(function spinLate(){
+    if(firstSnap && !linkOff()){ spinTimer = setTimeout(spinLate, 1000); return; }
+    spinner(false);
+  }, 8000);
 }
 
 function emptyState(has){
   let el = $("#nostate");
-  // recarga sin telon: hasta el primer snapshot no se sabe si hay proyecto
-  const waiting = firstSnap
-    && document.documentElement.classList.contains("booted");
-  if(has || feed.children.length || $("#spin") || waiting){
+  // hasta el primer snapshot no se sabe si hay proyecto: "sin proyecto" solo
+  // lo dice el puente. Mientras conecta respira el titulo (telon o breathe);
+  // solo si el enlace falla de verdad (linkOff) sale la tarjeta de reintento
+  const mode = !firstSnap ? "proj" : linkOff() ? "off" : "";
+  if(mode === "off"){ const sp = $("#spin"); if(sp) sp.remove(); }
+  if(has || feed.children.length || $("#spin") || !mode){
     if(el) el.remove();
     return;
   }
   if(!el){
     el = document.createElement("button");
     el.id = "nostate"; el.className = "empty";
-    el.onclick = () => browse("");
     main.appendChild(el);
   }
-  el.innerHTML = ico("folderOpen", "i-lg")
-    + `<b>${esc(T("noProject"))}</b>${esc(T("noProjectHint"))}`;
+  el.classList.toggle("linkcard", mode !== "proj");
+  el.onclick = mode === "proj" ? () => browse("") : () => relink();
+  const html_ = mode === "proj"
+    ? ico("folderOpen", "i-lg") + `<b>${esc(T("noProject"))}</b>${esc(T("noProjectHint"))}`
+    : `<b>${esc(T("linkOffT"))}</b>${esc(T("linkOffH"))}<br>`
+      + `<span class="lretry">${esc(T("linkRetry").replace("{s}",
+          Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))))}</span>`;
+  if(el.__html !== html_){ el.innerHTML = html_; el.__html = html_; }
 }
 
 /* velo detras de las bottom sheets (busqueda, papelera). Generacion para
@@ -5974,7 +5999,12 @@ function boot(){
   // si aun dibuja, drawDone() saldra al terminar
 }
 setTimeout(drawDone, RM_CURTAIN ? 0 : DRAW_MS);
-setTimeout(boot, 4000);
+// tope del telon: no mientras siga conectando (respira hasta el snapshot o
+// hasta que el enlace falle de verdad)
+setTimeout(function bootLate(){
+  if(firstSnap && !linkOff() && !PAIRCODE) return setTimeout(bootLate, 1000);
+  boot();
+}, 4000);
 
 /* Telon de reinicio: al llegar la nota "restarting", tras 2 s baja el mismo
    telon del splash (el titulo respirando) con un subtitulo, y se retira con
@@ -6056,20 +6086,177 @@ if("serviceWorker" in navigator
 }
 
 /* ---------- socket ---------- */
-let backoff = 500;
+/* Enlace con el puente. Android congela la PWA en segundo plano y el puente
+   cierra el socket (no contesta a su ping de 20 s): eso no se evita desde una
+   web. Lo que si: al volver se pregunta (ping) y se reconecta ya, sin esperar
+   al backoff; el aviso solo sale si el corte pasa de LINK_GRACE, y el chat se
+   reanuda sin repintar (mergeSnapshot). Sin cambiar el titulo: eso parpadeaba */
+function applyPatch(id, it){
+  const el = nodes.get(id);
+  if(!el) return;
+  const cur = Object.assign(el.__item || {}, it);
+  el.__item = cur;
+  if(cur.key === "compacted") coldTurn();   // fin de compactacion: reingesta
+  if(cur.kind === "note"){          // funde el texto, no lo cambia de golpe
+    el.classList.add("fade");
+    setTimeout(()=>{ el.innerHTML = html(cur);
+                     requestAnimationFrame(()=>el.classList.remove("fade")); },
+               200);
+  } else {
+    const prevBlocks = cur._blockCount || 0;
+    el.innerHTML = html(cur);
+    if(cur.kind === "ask") wireAsk(el, cur);
+    if(cur.kind === "assistant" && motion === "block" && !REDUCED)
+      fadeNewBlocks(el, prevBlocks);   // el ultimo parrafo entra con fade
+    const g = el.closest(".toolgroup");
+    if(g) paintGroup(g);               // rotulo y paso en curso al dia
+  }
+  placeActions();
+}
+
+/* Reconectar a la misma conversacion sin repintar: el snapshot se compara
+   con lo pintado y solo se toca lo que cambio (fuera, corregido o nuevo).
+   Repintar entero recargaba miniaturas y movia el scroll: el parpadeo.
+   false = no encaja (otra sesion, puente reiniciado...): rehacer entero */
+function mergeSnapshot(m){
+  if(firstSnap || restartMode || (m.cwd || "") !== CWD
+     || (m.state.sessionFile || "") !== (state.sessionFile || "")) return false;
+  const byId = new Map(m.items.map(i => [i.id, i]));
+  let max = 0;
+  const gone = [];
+  for(const [id, el] of nodes){
+    const it = byId.get(id);
+    if(!it){
+      if(el.closest(".toolgroup")) return false;   // no se descuelga a mano
+      gone.push(id);
+    } else {
+      if(el.__item && el.__item.kind !== it.kind) return false;  // ids de otro puente
+      if(id > max) max = id;
+    }
+  }
+  if(m.items.some(i => !nodes.has(i.id) && i.id < max)) return false;
+  const wasDown = atBottom();
+  for(const id of gone){
+    const el = nodes.get(id);
+    if(el.__sep) el.__sep.remove();
+    el.remove(); nodes.delete(id);
+  }
+  let fresh = false;
+  for(const it of m.items){
+    const el = nodes.get(it.id);
+    if(!el){ render(it); fresh = true; continue; }
+    const cur = el.__item || {}, diff = {};
+    for(const k in it)
+      if(JSON.stringify(it[k]) !== JSON.stringify(cur[k])) diff[k] = it[k];
+    if(Object.keys(diff).length) applyPatch(it.id, diff);
+  }
+  // lo que paso fuera ya produjo: fuera el prefill y la burbuja tenue
+  const u = m.items.map(x => x.kind).lastIndexOf("user");
+  if(m.items.slice(u + 1).some(x => x.kind === "assistant"
+       || x.kind === "tool" || x.kind === "thinking")) noteProduced();
+  applyState({state: m.state});        // fin de turno, cambios, tareas...
+  if(sessLoading && !state.loading) resolveTitle();
+  groupToolRun(!!state.running);
+  placeActions();
+  requestAnimationFrame(()=>{          // abajo se queda abajo; si no, quieto
+    if(fresh && wasDown) jumpTo(main.scrollHeight);
+    goDown();
+  });
+  return true;
+}
+
+// arrancando: fallo de verdad = el socket cayo al menos una vez y lleva
+// OFFLINE_AFTER sin snapshot. Conectando sin mas (Tailscale lento) respira
+function linkOff(){ return firstSnap && linkFails > 0 && linkMs() >= OFFLINE_AFTER; }
+function linkDown(){
+  if(!linkDownAt) linkDownAt = Date.now();
+  if(!linkT) linkT = setInterval(paintLink, 500);
+  paintLink();
+}
+function linkUp(){
+  linkDownAt = 0; linkFails = 0; clearInterval(linkT); linkT = null;
+  paintLink();
+}
+function linkMs(){ return linkDownAt ? Date.now() - linkDownAt : 0; }
+function paintLink(){
+  const ms = linkMs(), sub = $("#sub");
+  // el corte se dice en la linea bajo el titulo (decision de JP: nada que
+  // flote ni tape el chat); al arrancar lo cuenta la tarjeta del centro
+  const show = !firstSnap && ms >= LINK_GRACE;
+  document.body.classList.toggle("offline", show);
+  if(show){
+    sub.firstElementChild.textContent = T("linkDown") + " · " + Math.floor(ms / 1000) + " s";
+    sub.classList.add("on", "linkoff");
+  } else if(linkShown){
+    sub.classList.remove("linkoff");
+    linkShown = false;                 // antes del paint: si no, no repone
+    paint();                           // vuelve el nombre del proyecto
+  }
+  linkShown = show;
+  if(firstSnap){
+    if(linkOff()) boot();              // fuera el telon: que se vea el reintento
+    emptyState(!!state.cwd);
+    if(!state.cwd){ phDefault = T("linkWait"); applyPh(); }
+  }
+}
+function retry(){
+  clearTimeout(retryT);
+  retryAt = Date.now() + backoff;
+  retryT = setTimeout(connect, backoff);
+  backoff = Math.min(backoff * 2, 8000);
+}
+function relink(){                     // reconectar ya, sin esperas
+  backoff = 500; linkDown(); connect();
+}
+/* volver a primer plano o a la red: el socket puede estar muerto sin que
+   el navegador lo sepa aun. Se pregunta; sin pong a tiempo, se rehace */
+function checkLink(){
+  if(document.hidden || PAIRCODE) return;
+  // el contador cuenta desde que se vuelve, no el rato en segundo plano
+  if(linkDownAt && !firstSnap) linkDownAt = Date.now();
+  // cerrado, o un intento a medias: en segundo plano Chrome espacia los
+  // reintentos y alguno se queda colgado conectando. Uno nuevo, ya
+  if(!ws || ws.readyState !== 1) return relink();
+  clearTimeout(pongT);
+  pongT = setTimeout(relink, PONG_WAIT);
+  try { ws.send(JSON.stringify({type:"ping"})); } catch(e){ relink(); }
+}
+document.addEventListener("visibilitychange", checkLink);
+window.addEventListener("online", checkLink);
+window.addEventListener("pageshow", e => { if(e.persisted) checkLink(); });
+
 function connect(){
+  clearTimeout(retryT); retryT = null; clearTimeout(pongT);
+  if(ws){                              // el viejo, mudo: sus eventos ya no cuentan
+    ws.onopen = ws.onclose = ws.onmessage = null;
+    try { ws.close(); } catch(e){}
+  }
+  if(firstSnap && !linkDownAt) linkDown();   // arrancando: aun sin enlace
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(TOKEN)}`);
-  ws.onopen = () => { backoff = 500; };
+  const me = ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(TOKEN)}`);
+  // un intento que no abre a tiempo se tira: tras congelarse, alguno se
+  // queda colgado sin exito ni error y el navegador tarda en rendirse
+  clearTimeout(openT);
+  openT = setTimeout(()=>{
+    if(ws === me && me.readyState === 0 && !document.hidden){ linkFails++; linkDown(); connect(); }
+  }, CONNECT_WAIT);
+  ws.onopen = () => { backoff = 500; clearTimeout(openT); };
   ws.onclose = () => {
-    state.alive = false; paint();
+    if(ws !== me) return;
+    clearTimeout(openT);
+    state.alive = false;
     if(restartMode) showRestartCurtain();   // cayo antes de los 2 s: telon ya
-    title(T("reconnecting"));
-    setTimeout(connect, backoff); backoff = Math.min(backoff*2, 8000);
+    linkFails++;
+    linkDown();
+    retry();
   };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
-    if(m.type === "snapshot"){
+    clearTimeout(pongT);                 // cualquier mensaje prueba que vive
+    if(m.type === "pong") return;
+    if(m.type === "snapshot" && mergeSnapshot(m)) linkUp();
+    else if(m.type === "snapshot"){
+      linkUp();
       // el skeleton del titulo se va con el historial: get_state sale antes
       // que get_messages, asi que el nombre (si lo hay) ya esta en el state.
       // Esperar a un nombre dejaba una sesion nueva 4 s cargando (no tiene)
@@ -6133,28 +6320,7 @@ function connect(){
       }
       placeActions();
     }
-    else if(m.type === "patch"){
-      const it = m.fields, el = nodes.get(m.id);
-      if(!el) return;
-      const cur = Object.assign(el.__item || {}, it);
-      el.__item = cur;
-      if(cur.key === "compacted") coldTurn();   // fin de compactacion: reingesta
-      if(cur.kind === "note"){          // funde el texto, no lo cambia de golpe
-        el.classList.add("fade");
-        setTimeout(()=>{ el.innerHTML = html(cur);
-                         requestAnimationFrame(()=>el.classList.remove("fade")); },
-                   200);
-      } else {
-        const prevBlocks = cur._blockCount || 0;
-        el.innerHTML = html(cur);
-        if(cur.kind === "ask") wireAsk(el, cur);
-        if(cur.kind === "assistant" && motion === "block" && !REDUCED)
-          fadeNewBlocks(el, prevBlocks);   // el ultimo parrafo entra con fade
-        const g = el.closest(".toolgroup");
-        if(g) paintGroup(g);               // rotulo y paso en curso al dia
-      }
-      placeActions();
-    }
+    else if(m.type === "patch") applyPatch(m.id, m.fields);
     else if(m.type === "delta"){
       const el = nodes.get(m.id); if(!el) return;
       noteProduced();                    // primer token: fin del prefill
@@ -7186,6 +7352,8 @@ function submit(){
   const busy = f => f && !f.card && !f.failed;
   if(pendingFiles.some(busy) || pendingImages.some(im => busy(im.up)))
     return note(T("uploadWait"));
+  // sin enlace el envio se perderia: el texto se queda y se reconecta ya
+  if(!ws || ws.readyState !== 1){ checkLink(); return note(T("linkSend")); }
   const fkeys = pendingFiles.filter(f => f.card).map(f => f.card.key);
   const ikeys = pendingImages.filter(im => im.up && im.up.card)
     .map(im => im.up.card.key);
@@ -7253,7 +7421,7 @@ const STR = {
       up:"up", noSub:"no subfolders here", ask:"Ask pi to do something",
       pickFirst:"Pick a project first",
       unnamed:"unnamed session", noModel:"no model", queued:"queued",
-      reconnecting:"reconnecting", matching:"matching",
+      linkDown:"no link", linkWait:"Connecting\u2026", linkOffT:"No link", linkOffH:"The bridge does not answer. Tap to retry.", linkRetry:"retry in {s} s", linkSend:"No link to the PC: the message stays in the box", reconnecting:"reconnecting", matching:"matching",
       thirdParty:"Third-party components", nothingWaiting:"nothing waiting",
       sessions:"sessions", noSessions:"No sessions in this folder",
       asking:"pi is asking", cancel:"cancel", yes:"yes", no:"no",
@@ -7412,7 +7580,7 @@ const STR = {
       up:"subir", noSub:"aqu\u00ed no hay subcarpetas", ask:"Pide algo a pi",
       pickFirst:"Elige un proyecto",
       unnamed:"sesi\u00f3n sin nombre", noModel:"sin modelo", queued:"en cola",
-      reconnecting:"reconectando", matching:"que empiezan por",
+      linkDown:"sin enlace", linkWait:"Conectando\u2026", linkOffT:"Sin enlace", linkOffH:"El puente no responde. Toca para reintentar.", linkRetry:"reintento en {s} s", linkSend:"Sin enlace con el PC: el mensaje sigue en la caja", reconnecting:"reconectando", matching:"que empiezan por",
       thirdParty:"Componentes de terceros", nothingWaiting:"nada esperando",
       sessions:"sesiones", noSessions:"No hay sesiones en esta carpeta",
       asking:"pi pregunta", cancel:"cancelar", yes:"s\u00ed", no:"no",
@@ -7572,7 +7740,7 @@ const STR = {
       up:"hoch", noSub:"hier gibt es keine Unterordner",
       ask:"Frag pi, etwas zu tun", pickFirst:"Zuerst ein Projekt w\u00e4hlen",
       unnamed:"Sitzung ohne Namen", noModel:"kein Modell",
-      queued:"in der Warteschlange", reconnecting:"verbinde neu",
+      queued:"in der Warteschlange", linkDown:"keine Verbindung", linkWait:"Verbinde\u2026", linkOffT:"Keine Verbindung", linkOffH:"Die Br\u00fccke antwortet nicht. Tippen zum Wiederholen.", linkRetry:"neuer Versuch in {s} s", linkSend:"Keine Verbindung zum PC: die Nachricht bleibt im Feld", reconnecting:"verbinde neu",
       matching:"die beginnen mit",
       thirdParty:"Drittanbieter-Komponenten", nothingWaiting:"nichts wartet",
       sessions:"Sitzungen", noSessions:"Keine Sitzungen in diesem Ordner",
@@ -7736,7 +7904,7 @@ const STR = {
       up:"monter", noSub:"aucun sous-dossier ici",
       ask:"Demandez \u00e0 pi de faire quelque chose", pickFirst:"Choisissez d'abord un projet",
       unnamed:"Session sans nom", noModel:"aucun mod\u00e8le",
-      queued:"en file d'attente", reconnecting:"reconnexion\u2026",
+      queued:"en file d'attente", linkDown:"sans liaison", linkWait:"Connexion\u2026", linkOffT:"Sans liaison", linkOffH:"Le pont ne r\u00e9pond pas. Touchez pour r\u00e9essayer.", linkRetry:"nouvel essai dans {s} s", linkSend:"Pas de liaison avec le PC : le message reste dans la zone", reconnecting:"reconnexion\u2026",
       matching:"qui commencent par",
       thirdParty:"Composants tiers", nothingWaiting:"rien n'attend",
       sessions:"Sessions", noSessions:"Aucune session dans ce dossier",
@@ -7897,7 +8065,7 @@ const STR = {
       up:"subir", noSub:"n\u00e3o h\u00e1 subpastas aqui",
       ask:"Pe\u00e7a ao pi para fazer algo", pickFirst:"escolha um projeto primeiro",
       unnamed:"sess\u00e3o sem nome", noModel:"sem modelo",
-      queued:"na fila", reconnecting:"a reconectar\u2026",
+      queued:"na fila", linkDown:"sem liga\u00e7\u00e3o", linkWait:"A ligar\u2026", linkOffT:"Sem liga\u00e7\u00e3o", linkOffH:"A ponte n\u00e3o responde. Toque para tentar de novo.", linkRetry:"nova tentativa em {s} s", linkSend:"Sem liga\u00e7\u00e3o ao PC: a mensagem fica na caixa", reconnecting:"a reconectar\u2026",
       matching:"que come\u00e7am por",
       thirdParty:"Componentes de terceiros", nothingWaiting:"nada \u00e0 espera",
       sessions:"Sess\u00f5es", noSessions:"Nenhuma sess\u00e3o nesta pasta",
@@ -8053,7 +8221,7 @@ const STR = {
       up:"上一级", noSub:"此处没有子文件夹",
       ask:"告诉 pi 要做什么", pickFirst:"先选择一个项目",
       unnamed:"未命名会话", noModel:"无模型",
-      queued:"排队中", reconnecting:"重新连接中…",
+      queued:"排队中", linkDown:"无连接", linkWait:"正在连接…", linkOffT:"无连接", linkOffH:"桥接无响应。点按重试。", linkRetry:"{s} 秒后重试", linkSend:"未连接到电脑：消息保留在输入框中", reconnecting:"重新连接中…",
       matching:"以…开头",
       thirdParty:"第三方组件", nothingWaiting:"无等待项",
       sessions:"会话", noSessions:"此文件夹没有会话",
