@@ -317,7 +317,7 @@ async def main():
                             " i.value = 6; i.dispatchEvent(new Event('input'));"
                             " return [getComputedStyle(document.documentElement)"
                             ".getPropertyValue('--chat-size').trim(),"
-                            " localStorage.getItem('pi.size'),"
+                            " localStorage.getItem('pi.chatPx'),"
                             " document.querySelectorAll('.fsize .a').length];"
                             "})()")
             print("  tamano al 6: %s guardado=%r letras=%s" % tuple(size))
@@ -345,7 +345,7 @@ async def main():
                 ("y al reabrir marca la familia guardada",
                  reopened == "klaude"),
                 ("el tamano del texto se aplica y se guarda",
-                 size[0] == "19px" and size[1] == "6"),
+                 size[0] == "18px" and size[1] == "18"),
                 ("con una A a cada lado", size[2] == 2),
             ]
 
