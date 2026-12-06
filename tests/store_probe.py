@@ -1,8 +1,10 @@
-"""Store: catalogo de paquetes pi.dev. El puente parsea el HTML (no hay API
-JSON), cachea 10 min por consulta, e instala/quita con `pi` (el dueño de los
-ficheros). Un servidor local con fixtures replica la maquetacion real de
-pi.dev; PI_PKG_CMD sustituye a `pi install|remove` para no tocar la
-instalacion real."""
+"""Store: catalogo de paquetes pi. La lista sale de npm (keyword
+pi-package; pi.dev responde 403 a name= y page= desde 2026-12), el filtro por
+tipo de la primera pagina de pi.dev (?type=&sort= aun pasa), la ficha de
+pi.dev con respaldo en npm. Cachea 10 min por consulta e instala/quita con
+`pi` (el dueño de los ficheros). Un servidor local hace de npm y de pi.dev;
+PI_PKG_CMD sustituye a `pi install|remove` para no tocar la instalacion
+real."""
 import asyncio
 import json
 import os
@@ -12,12 +14,46 @@ import tempfile
 import threading
 from http.server import (BaseHTTPRequestHandler, ThreadingHTTPServer)
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from harness import Bridge, Page, report, PORT, TOKEN
 
 TMP = Path(tempfile.gettempdir()) / "store_probe_tmp"
-HITS = {"list": 0, "detail": 0}
+HITS = {"list": 0, "detail": 0, "search": 0, "latest": 0}
+PIDEV_DOWN = {"type": False}          # simula pi.dev bloqueando tambien ?type=
+
+
+def npm_obj(name, desc, who, monthly, date, kw=("pi-package",)):
+    return {"package": {"name": name, "version": "1.0.0", "description": desc,
+                        "keywords": list(kw), "date": date + "T10:00:00.000Z",
+                        "publisher": {"username": who},
+                        "maintainers": [{"username": who}]},
+            "downloads": {"monthly": monthly, "weekly": monthly // 4}}
+
+
+# 62 paquetes pi y uno con otra keyword (npm lo devuelve: texto libre)
+NPM = ([npm_obj("alpha", "First package & more", "alice", 1200, "2026-01-01"),
+        npm_obj("beta", "Second one", "GitHub Actions", 1100, "2026-02-01"),
+        npm_obj("gamma", "A prompt pack", "carla", 1000, "2026-03-01")]
+       + [npm_obj("pkg-%02d" % i, "Desc pkg-%02d" % i, "dora", 100 - i,
+                  "2025-06-01") for i in range(3, 62)]
+       + [npm_obj("no-pi", "Not a pi package", "eve", 5000, "2026-04-01",
+                  ("other",))])
+NPM[1]["package"]["maintainers"] = [{"username": "bob"}]
+TYPES = {"gamma": {"prompts": ["./p"]}}
+
+NPM_DOC = {"name": "beta", "dist-tags": {"latest": "2.1.0"},
+           "time": {"2.1.0": "2026-11-04T08:00:00.000Z"},
+           "readme": "# Beta\n\nDoes **beta** things.",
+           "versions": {"2.1.0": {
+               "name": "beta", "version": "2.1.0", "description": "Second one",
+               "license": "MIT", "_npmUser": {"name": "GitHub Actions"},
+               "maintainers": [{"name": "bob"}],
+               "repository": {"url": "git+https://github.com/x/beta.git"},
+               "homepage": "https://github.com/x/beta#readme",
+               "dependencies": {"a": "1", "b": "1"}, "peerDependencies": {"c": "1"},
+               "dist": {"unpackedSize": 5033164},
+               "pi": {"extensions": ["./index.ts"], "skills": ["./s"]}}}}
 
 
 def card(i, name=None, desc=None, author=None, dls=None, date=None,
@@ -36,12 +72,14 @@ def card(i, name=None, desc=None, author=None, dls=None, date=None,
            dls or "1.2k", date or "Jan 1, 2026"))
 
 
-def list_html(page=1):
+def list_html(page=1, typ=""):
     # pagina de 50 como el pi.dev real: la pagina 1 trae 50 de 62
     cards = [card(0, "alpha", "First package &amp; more", "alice", "1.2k"),
              card(1, "beta", "Second one", "bob"),
              card(2, "gamma", "A prompt pack", "carla", types="prompt")]
     cards += [card(i) for i in range(3, 62)]
+    if typ:
+        cards = [c for c in cards if 'data-package-types="%s"' % typ in c]
     total = len(cards)
     lo = (page - 1) * 50 + 1
     hi = min(page * 50, total)
@@ -84,12 +122,45 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def send_json(self, d, code=200):
+        body = json.dumps(d).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         u = urlparse(self.path)
+        qs = parse_qs(u.query)
+        if u.path == "/-/v1/search":                 # npm: busqueda
+            HITS["search"] += 1
+            frm, size = int(qs["from"][0]), int(qs["size"][0])
+            return self.send_json({"objects": NPM[frm:frm + size],
+                                   "total": len(NPM)})
+        if u.path.endswith("/latest"):               # npm: manifiesto
+            HITS["latest"] += 1
+            name = unquote(u.path[1:-len("/latest")])
+            return self.send_json({"name": name, "version": "1.0.0",
+                                   "pi": TYPES.get(name, {"extensions": ["./i"]})})
+        if u.path.startswith("/downloads/point/"):   # npm: descargas
+            span = u.path.split("/")[3]
+            return self.send_json({"downloads": 1234567 if span == "last-month"
+                                   else 345678})
+        if u.path == "/beta":                         # npm: ficha entera
+            return self.send_json(NPM_DOC)
         if u.path == "/packages":
+            # pi.dev desde 2026-12: name= y page= dan 403 a quien no es navegador
+            if "name" in qs or "page" in qs or (PIDEV_DOWN["type"] and "type" in qs):
+                self.send_response(403)
+                self.end_headers()
+                return
             HITS["list"] += 1
-            page = int(u.query.split("page=")[1]) if "page=" in u.query else 1
-            body = list_html(page).encode()
+            body = list_html(1, (qs.get("type") or [""])[0]).encode()
+        elif u.path == "/packages/beta":              # ficha bloqueada: npm
+            self.send_response(403)
+            self.end_headers()
+            return
         elif u.path == "/packages/alpha":
             HITS["detail"] += 1
             base = "http://127.0.0.1:%d" % self.server.server_address[1]
@@ -165,23 +236,57 @@ def backend():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     B.AGENT_DIR = Path(TMP)
     B.STORE_BASE = "http://127.0.0.1:%d" % port
+    B.NPM_BASE = B.NPM_DL = B.STORE_BASE
+    B._store_cache.clear()
+    B._types_cache.clear()
     B.PKG_CMD = [sys.executable, fake_pkg_script()]
     # el fake lee PI_AGENT_DIR del entorno del proceso que lo lanza
     os.environ["PI_AGENT_DIR"] = str(TMP)
     try:
         r = B.store_search("", "", "downloads", 1)
         by = {p["name"]: p for p in r["packages"]}
+        print("  alpha:", by.get("alpha"), "beta autor:", by.get("beta", {}).get("author"))
         checks += [
-            ("la lista parsea las tarjetas de la pagina 1",
+            ("la lista sale de npm: pagina 1 de 50",
              len(r["packages"]) == 50 and "alpha" in by),
-            ("los campos salen de la maquetacion",
+            ("los campos con la forma de pi.dev",
              by["alpha"]["desc"] == "First package & more"
              and by["alpha"]["author"] == "alice"
-             and by["alpha"]["downloads"] == "1.2k"
+             and by["alpha"]["downloads"] == "1.2K/mo \u00b7 300/wk"
+             and by["alpha"]["date"] == "Jan 1, 2026"
              and by["alpha"]["types"] == ["extension"]),
-            ("el total sale del contador", r["total"] == 62),
+            ("publica un CI: autor = el mantenedor", by["beta"]["author"] == "bob"),
+            ("sin la keyword pi-package no entra", "no-pi" not in by),
+            ("el total: los 62 paquetes pi", r["total"] == 62),
             ("hasMore: 50 < 62", r["hasMore"] is True),
+            ("orden por descargas", r["packages"][0]["name"] == "alpha"),
+            ("los campos internos no viajan",
+             not any(k.startswith("_") for k in by["alpha"])),
         ]
+        r2 = B.store_search("", "", "downloads", 2)
+        checks.append(("la pagina 2 trae los 12 que faltan",
+                       len(r2["packages"]) == 12 and r2["hasMore"] is False))
+        checks += [
+            ("orden por fecha (el mas nuevo primero)",
+             B.store_search("", "", "recent", 1)["packages"][0]["name"] == "gamma"),
+            ("orden por nombre",
+             [p["name"] for p in B.store_search("", "", "name", 1)["packages"][:3]]
+             == ["alpha", "beta", "gamma"]),
+            ("el texto filtra (nombre y descripcion)",
+             [p["name"] for p in B.store_search("prompt pack", "", "downloads", 1)["packages"]]
+             == ["gamma"]),
+        ]
+        t = B.store_search("", "prompt", "downloads", 1)
+        checks.append(("filtro por tipo: primera pagina de pi.dev (?type=)",
+                       [p["name"] for p in t["packages"]] == ["gamma"]
+                       and t["hasMore"] is False))
+        PIDEV_DOWN["type"] = True
+        B._store_cache.pop(("type", "skill", "downloads"), None)
+        t = B.store_search("", "skill", "downloads", 1)
+        tp = B.store_search("", "prompt", "name", 1)
+        PIDEV_DOWN["type"] = False
+        checks.append(("si pi.dev bloquea tambien el tipo, sale de npm (manifiesto pi)",
+                       t["packages"] == [] and [p["name"] for p in tp["packages"]] == ["gamma"]))
         # el flag instalado se calcula fresco, sin caché
         checks += [
             ("alpha sale instalado (settings.json)", by["alpha"]["installed"]),
@@ -189,8 +294,11 @@ def backend():
         ]
         hits = dict(HITS)
         B.store_search("", "", "downloads", 1)
+        B.store_search("", "", "name", 2)
         checks.append(("la segunda consulta no vuelve a la red",
                        HITS == hits))
+        checks.append(("los tipos quedan en disco",
+                       (TMP / "pi-remote-store-types.json").is_file()))
         d = B.store_detail("alpha")
         checks += [
             ("el detalle trae los campos del dl",
@@ -202,6 +310,23 @@ def backend():
             ("los enlaces npm/repo se mapean",
              d.get("links", {}).get("repo") == "https://github.com/x/alpha"),
             ("el detalle marca instalado", d["installed"] is True),
+        ]
+        nb = B.store_detail("beta")
+        print("  beta desde npm:", {k: v for k, v in nb.items() if k != "readme"})
+        checks += [
+            ("pi.dev bloquea la ficha: sale de npm",
+             nb.get("version") == "2.1.0" and nb.get("published") == "Nov 4, 2026"
+             and nb.get("license") == "MIT" and nb.get("author") == "bob"),
+            ("con los mismos campos que pi.dev",
+             nb.get("types") == "extension skill" and nb.get("size") == "4.8 MB"
+             and nb.get("dependencies") == "2 dependencies \u00b7 1 peers"
+             and nb.get("downloads") == "1.2M/mo \u00b7 345.7K/wk"),
+            ("el README en markdown, marcado para el cliente",
+             nb.get("readmeMd") is True and nb.get("readme", "").startswith("# Beta")),
+            ("enlaces npm y repo limpios",
+             nb.get("links", {}).get("repo") == "https://github.com/x/beta"
+             and nb["links"]["npm"].endswith("/package/beta")),
+            ("el manifiesto pi viaja", '"extensions"' in nb.get("manifest", "")),
         ]
         # ---- imagenes del README: proxy en memoria, sin residuos ----
         base = B.STORE_BASE
@@ -296,7 +421,7 @@ def backend():
         ]
     finally:
         server.shutdown()
-        del B.AGENT_DIR, B.STORE_BASE, B.PKG_CMD
+        del B.AGENT_DIR, B.STORE_BASE, B.PKG_CMD, B.NPM_BASE, B.NPM_DL
     return checks
 
 
@@ -310,6 +435,7 @@ async def ui():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = "http://127.0.0.1:%d" % port
     extra = {"PI_AGENT_DIR": str(TMP), "PI_STORE_BASE": base,
+             "PI_NPM_BASE": base, "PI_NPM_DL": base,
              "PI_PKG_CMD": json.dumps([sys.executable, fake_pkg_script()])}
     try:
         with Bridge(extra=extra):
@@ -551,15 +677,15 @@ async def ui():
                 await js("""(()=>{[...document.querySelectorAll('.storechips .chip')]
                   .find(c=>c.textContent==='All types').click();})()""")
                 await asyncio.sleep(1.6)
-                h0 = HITS["list"]
+                h0 = HITS["search"]
                 # este paso mide el debounce real de 1 s: se quita el hook
                 await js("window.__storeDebounceMs = null")
                 await js("""(()=>{const i=document.querySelector('#sheetBody .storeq input');
                   i.value='zz'; i.dispatchEvent(new Event('input'));})()""")
                 await asyncio.sleep(0.5)
-                h1 = HITS["list"]
+                h1 = HITS["search"]
                 await asyncio.sleep(1.0)
-                h2 = HITS["list"]
+                h2 = HITS["search"]
                 checks += [
                     ("antes del segundo no hay fetch", h1 == h0),
                     ("pasado el debounce si hay fetch", h2 == h0 + 1),

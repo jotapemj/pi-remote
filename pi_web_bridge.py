@@ -76,10 +76,15 @@ TOKEN_MADE = bool(not READ_ONLY and not _given)
 # nosotros solo la disparamos. PI_RESTART_CMD (lista JSON) la sustituye
 # en el harness: nunca se toca la tarea real desde los tests.
 RESTART_TASK = "pi-remote-restart"
-# store: el catalogo vive en pi.dev; PI_STORE_BASE lo sustituye en el
-# harness (fixtures locales, sin red). PI_PKG_CMD (lista JSON) sustituye
-# a `pi install|remove` para no tocar la instalacion real desde los tests.
+# store: la lista sale de npm (paquetes con la palabra clave pi-package,
+# lo que lee la galeria de pi.dev); la ficha, de pi.dev con respaldo en npm.
+# PI_STORE_BASE / PI_NPM_BASE / PI_NPM_DL los sustituyen en el harness
+# (fixtures locales, sin red). PI_PKG_CMD (lista JSON) sustituye a
+# `pi install|remove` para no tocar la instalacion real desde los tests.
 STORE_BASE = os.environ.get("PI_STORE_BASE", "https://pi.dev").rstrip("/")
+NPM_BASE = os.environ.get("PI_NPM_BASE",
+                          "https://registry.npmjs.org").rstrip("/")
+NPM_DL = os.environ.get("PI_NPM_DL", "https://api.npmjs.org").rstrip("/")
 # aviso de version nueva: la ultima release publica, al arrancar y cada hora.
 # Solo avisa (modelo Immich): actualizar es cosa del servidor. Es una llamada
 # a GitHub, un tercero: PI_UPDATE_CHECK=off la apaga
@@ -3722,6 +3727,204 @@ def installed_names():
             names.add(name)
     return names
 
+# ---- lista desde npm. Desde 2026-12 pi.dev responde 403 a los clientes
+# que no son navegador en /packages?name=... y ?page=... (anti-scraping de
+# Cloudflare). La galeria sale de npm (keyword pi-package), que tiene API
+# JSON publica. La busqueda de npm no ordena por fecha ni por nombre ni
+# trae el tipo: se baja un pool (hasta STORE_POOL, por relevancia y
+# popularidad), se ordena aqui y el tipo sale del manifiesto `pi`.
+STORE_PAGE = 50
+NPM_PAGE = 250
+STORE_POOL = 1000
+TYPES_TTL = 24 * 3600
+_types_cache = {}                     # "nombre@version" -> (ts, [tipos], pi)
+_types_lock = threading.Lock()
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
+           "Oct", "Nov", "Dec")
+PI_TYPES = (("extensions", "extension"), ("skills", "skill"),
+            ("prompts", "prompt"), ("themes", "theme"))
+
+
+def _npm_json(url):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "pi-remote/" + VERSION, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def _npm_q(name):
+    return urllib.parse.quote(name, safe="@/").replace("/", "%2F", 1) \
+        if name.startswith("@") else urllib.parse.quote(name, safe="")
+
+
+def _fmt_count(n):
+    """2288746 -> '2.3M', 453632 -> '453.6K' (como pi.dev)."""
+    n = int(n or 0)
+    for div, suf in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if n >= div:
+            return ("%.1f" % (n / div)).removesuffix(".0") + suf
+    return str(n)
+
+
+def _fmt_dl(month, week):
+    return "%s/mo \u00b7 %s/wk" % (_fmt_count(month), _fmt_count(week))
+
+
+def _fmt_date(iso):
+    """'2026-11-04T10:00:00Z' -> 'Nov 4, 2026' (como pi.dev)."""
+    m = re.match(r"(\d{4})-(\d\d)-(\d\d)", iso or "")
+    if not m:
+        return ""
+    return "%s %d, %s" % (_MONTHS[int(m.group(2)) - 1], int(m.group(3)),
+                          m.group(1))
+
+
+def _fmt_size(n):
+    n = float(n or 0)
+    for div, suf in ((1024 ** 3, "GB"), (1024 ** 2, "MB"), (1024, "kB")):
+        if n >= div:
+            return ("%.1f" % (n / div)).removesuffix(".0") + " " + suf
+    return "%d B" % n
+
+
+def _pi_types(pi):
+    pi = pi if isinstance(pi, dict) else {}
+    return [t for k, t in PI_TYPES if pi.get(k)]
+
+
+def _npm_card(o):
+    pk = o.get("package") or {}
+    dl = o.get("downloads") or {}
+    au = pk.get("author")
+    who = (pk.get("publisher") or {}).get("username") or ""
+    if not who or " " in who:              # "GitHub Actions": publica un CI
+        who = ((pk.get("maintainers") or [{}])[0] or {}).get("username") \
+            or who
+    return {
+        "name": pk.get("name") or "",
+        "desc": pk.get("description") or "",
+        "author": who
+        or (au.get("name") if isinstance(au, dict) else au) or "",
+        "downloads": _fmt_dl(dl.get("monthly"), dl.get("weekly")),
+        "date": _fmt_date(pk.get("date")),
+        "types": [],
+        "_dl": int(dl.get("monthly") or 0),
+        "_iso": pk.get("date") or "",
+        "_ver": pk.get("version") or "",
+        "_kw": pk.get("keywords") or [],
+    }
+
+
+def _npm_search(text, frm, size):
+    return _npm_json(NPM_BASE + "/-/v1/search?" + urllib.parse.urlencode(
+        {"text": text, "size": size, "from": frm}))
+
+
+def _matches(c, q):
+    hay = " ".join([c["name"], c["desc"]] + [str(k) for k in c["_kw"]]).lower()
+    return all(w in hay for w in q.lower().split())
+
+
+def _npm_pool(q):
+    """Los paquetes pi de una busqueda, hasta STORE_POOL, cacheados."""
+    key = ("pool", q)
+    now = time.time()
+    hit = _store_cache.get(key)
+    if hit and now - hit[0] < STORE_TTL:
+        return hit[1]
+    text = "keywords:pi-package" + ((" " + q) if q else "")
+    first = _npm_search(text, 0, NPM_PAGE)
+    pages = [first.get("objects") or []]
+    if len(pages[0]) == NPM_PAGE:          # el resto, en paralelo
+        froms = range(NPM_PAGE, STORE_POOL, NPM_PAGE)
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            pages += [d.get("objects") or [] for d in
+                      ex.map(lambda f: _npm_search(text, f, NPM_PAGE), froms)]
+    pool, seen = [], set()
+    for objs in pages:
+        for o in objs:
+            c = _npm_card(o)
+            # la galeria es la keyword exacta: el texto libre la relaja
+            if not c["name"] or c["name"] in seen or "pi-package" not in c["_kw"]:
+                continue
+            if q and not _matches(c, q):
+                continue
+            seen.add(c["name"])
+            pool.append(c)
+    _store_cache[key] = (now, pool)
+    return pool
+
+
+def _npm_latest(name):
+    """Manifiesto de la ultima version (package.json publicado)."""
+    return _npm_json(NPM_BASE + "/" + _npm_q(name) + "/latest")
+
+
+def _types_file():
+    return AGENT_DIR / "pi-remote-store-types.json"
+
+
+def _types_load():
+    if _types_cache:
+        return
+    try:
+        d = json.loads(_types_file().read_text(encoding="utf-8"))
+        now = time.time()
+        with _types_lock:
+            for k, (ts, ty) in d.items():
+                if now - ts < TYPES_TTL:
+                    _types_cache.setdefault(k, (ts, ty, None))
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def _types_save():
+    with _types_lock:
+        d = {k: [v[0], v[1]] for k, v in _types_cache.items()}
+    try:
+        f = _types_file()
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d), encoding="utf-8")
+        os.replace(tmp, f)
+    except OSError:
+        pass
+
+
+def _fill_types(cards):
+    """Rellena 'types' desde el manifiesto `pi` (cache 24 h por version)."""
+    _types_load()
+    now = time.time()
+    todo = []
+    for c in cards:
+        hit = _types_cache.get(c["name"] + "@" + c["_ver"])
+        if hit and now - hit[0] < TYPES_TTL:
+            c["types"] = hit[1]
+        else:
+            todo.append(c)
+
+    def one(c):
+        try:
+            pi = _npm_latest(c["name"]).get("pi")
+        except Exception:                            # noqa: BLE001
+            return                                   # sin tipo, no rompe
+        c["types"] = _pi_types(pi)
+        with _types_lock:
+            _types_cache[c["name"] + "@" + c["_ver"]] = (now, c["types"], pi)
+
+    if todo:
+        # pocas a la vez: npm limita /latest (429 al pedir cientos)
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            list(ex.map(one, todo))
+        _types_save()
+
+
+def _public_card(c, inst):
+    out = {k: v for k, v in c.items() if not k.startswith("_")}
+    out["types"] = list(c["types"])
+    out["installed"] = c["name"] in inst
+    return out
+
+
 def _store_parse_cards(html):
     out = []
     for m in re.finditer(r'<article[^>]*data-package-card="true"[^>]*>',
@@ -3747,31 +3950,68 @@ def _store_parse_cards(html):
         })
     return out
 
-def store_search(q, typ, sort, page):
-    key = ("list", q, typ, sort, page)
+def _pidev_type_page(typ, sort, page):
+    """Filtro por tipo sin texto: pi.dev aun sirve /packages?type=&sort= a
+    clientes que no son navegador (bloquea name= y page=). Es su primera
+    pagina, la misma de antes; no hay mas paginas. None si falla: npm."""
+    if page > 1:
+        return {"packages": [], "total": 0, "page": page, "hasMore": False}
+    key = ("type", typ, sort)
     now = time.time()
     hit = _store_cache.get(key)
     if hit and now - hit[0] < STORE_TTL:
-        pkgs, total = hit[1]
+        pkgs = hit[1]
     else:
         url = STORE_BASE + "/packages?" + urllib.parse.urlencode(
-            {"name": q, "type": typ, "sort": sort, "page": page})
+            {"type": typ, "sort": sort or "downloads"})
         try:
-            html = _store_get(url)
-        except Exception as e:                      # noqa: BLE001
-            return {"error": "could not reach pi.dev: %s" % e}
-        pkgs = _store_parse_cards(html)
+            pkgs = _store_parse_cards(_store_get(url))
+        except Exception:                            # noqa: BLE001
+            return None
         if not pkgs:
-            return {"error":
-                    "catalog unreadable (pi.dev markup changed?)"}
-        tm = re.search(r'packages-count">\d+-\d+ / (\d+)', html)
-        total = int(tm.group(1)) if tm else len(pkgs)
-        _store_cache[key] = (now, (pkgs, total))
+            return None
+        _store_cache[key] = (now, pkgs)
+    inst = installed_names()
+    return {"packages": [dict(p, installed=p["name"] in inst) for p in pkgs],
+            "total": len(pkgs), "page": 1, "hasMore": False}
+
+
+def store_search(q, typ, sort, page):
+    q = (q or "").strip()
+    try:
+        pool = _npm_pool(q)
+    except Exception as e:                          # noqa: BLE001
+        return {"error": "could not reach npm: %s" % e}
+    items = list(pool)
+    if sort == "recent":
+        items.sort(key=lambda c: c["_iso"], reverse=True)
+    elif sort == "name":
+        items.sort(key=lambda c: c["name"].lower())
+    else:                                           # downloads
+        items.sort(key=lambda c: -c["_dl"])
+    lo, hi = (page - 1) * STORE_PAGE, page * STORE_PAGE
+    if typ and not q:
+        r = _pidev_type_page(typ, sort, page)
+        if r is not None:
+            return r
+    if typ:
+        # el tipo no viene en la busqueda: se resuelve por tandas, en orden,
+        # hasta tener la pagina pedida (y uno mas, para saber si hay mas)
+        hits, i = [], 0
+        while len(hits) <= hi and i < len(items):
+            batch = items[i:i + STORE_PAGE]
+            _fill_types(batch)
+            hits += [c for c in batch if typ in c["types"]]
+            i += STORE_PAGE
+        pkgs, total = hits[lo:hi], len(hits)
+        more = len(hits) > hi or i < len(items)
+    else:
+        pkgs = items[lo:hi]
+        _fill_types(pkgs)
+        total, more = len(items), hi < len(items)
     inst = installed_names()                        # fresco: no se cachea
-    for p in pkgs:
-        p["installed"] = p["name"] in inst
-    return {"packages": pkgs, "total": total, "page": page,
-            "hasMore": page * 50 < total}
+    return {"packages": [_public_card(c, inst) for c in pkgs],
+            "total": total, "page": page, "hasMore": more}
 
 def _store_num(s):
     """'69.1K/mo · 13.1K/wk' -> 69100 (para ordenar)."""
@@ -3792,12 +4032,17 @@ def _store_date(s):
 
 def _installed_card(name):
     """Tarjeta del catalogo de un paquete instalado: la misma forma que la
-    lista (con descripcion). Si pi.dev no lo encuentra, sale del detalle;
+    lista (con descripcion). Si npm no lo encuentra, sale del detalle;
     si tampoco, la fila minima: instalado es instalado, no se esconde."""
-    r = store_search(name, "", "downloads", 1)
-    for p in r.get("packages") or []:
-        if p["name"] == name:
-            return dict(p, installed=True)
+    try:
+        objs = _npm_search(name, 0, 20).get("objects") or []
+    except Exception:                                # noqa: BLE001
+        objs = []
+    for o in objs:
+        c = _npm_card(o)
+        if c["name"] == name:
+            _fill_types([c])
+            return _public_card(c, {name})
     d = store_detail(name)
     if d.get("error"):
         return {"name": name, "desc": "", "author": "", "downloads": "",
@@ -3816,7 +4061,7 @@ def store_installed(q="", sort="downloads"):
     ql = q.strip().lower()
     if ql:
         names = [n for n in names if ql in n.lower()]
-    # en paralelo: cada uno es un GET a pi.dev (cacheado 10 min)
+    # en paralelo: cada uno es una busqueda en npm
     with ThreadPoolExecutor(max_workers=4) as ex:
         out = list(ex.map(_installed_card, names))
     if sort == "downloads":
@@ -3828,6 +4073,74 @@ def store_installed(q="", sort="downloads"):
     return {"packages": out, "total": len(out), "page": 1,
             "hasMore": False}
 
+def _repo_url(r):
+    """'git+https://github.com/x/y.git' -> 'https://github.com/x/y'."""
+    u = r.get("url") if isinstance(r, dict) else r
+    u = (u or "").strip()
+    if not u:
+        return ""
+    u = re.sub(r"^git\+", "", u)
+    u = re.sub(r"^git://", "https://", u)
+    u = re.sub(r"^(ssh://)?git@([^:/]+)[:/]", r"https://\2/", u)
+    if re.match(r"^[\w.-]+/[\w.-]+$", u):          # 'github:x/y' corto
+        u = "https://github.com/" + u
+    u = re.sub(r"^github:", "https://github.com/", u)
+    return u.removesuffix(".git") if u.startswith("http") else ""
+
+
+def _who(v, au):
+    who = (v.get("_npmUser") or {}).get("name") or ""
+    if not who or " " in who or who.startswith("GitHub"):
+        who = ((v.get("maintainers") or [{}])[0] or {}).get("name") or who
+    return who or (au.get("name") if isinstance(au, dict) else au) or ""
+
+
+def _npm_detail(name):
+    """La ficha desde npm, con los campos de la de pi.dev. El README viene
+    en markdown: lo pinta el cliente (readmeMd)."""
+    doc = _npm_json(NPM_BASE + "/" + _npm_q(name))
+    ver = (doc.get("dist-tags") or {}).get("latest") or ""
+    v = (doc.get("versions") or {}).get(ver) or {}
+    if not v:
+        raise ValueError("no latest version")
+    au = v.get("author")
+    deps = len(v.get("dependencies") or {})
+    peers = len(v.get("peerDependencies") or {})
+    dl = {}
+    for span, k in (("last-month", "m"), ("last-week", "w")):
+        try:
+            dl[k] = _npm_json("%s/downloads/point/%s/%s"
+                              % (NPM_DL, span, name)).get("downloads")
+        except Exception:                            # noqa: BLE001
+            dl[k] = 0
+    pi = v.get("pi")
+    d = {"name": name, "version": ver,
+         "published": _fmt_date((doc.get("time") or {}).get(ver)),
+         "downloads": _fmt_dl(dl["m"], dl["w"]),
+         "author": _who(v, au),
+         "license": v.get("license") if isinstance(v.get("license"), str)
+         else "",
+         "types": " ".join(_pi_types(pi)),
+         "size": _fmt_size((v.get("dist") or {}).get("unpackedSize"))
+         if (v.get("dist") or {}).get("unpackedSize") else "",
+         "dependencies": ("%d dependencies \u00b7 %d peers" % (deps, peers))
+         if peers else ("%d dependencies" % deps if deps else "none"),
+         "desc": v.get("description") or ""}
+    if isinstance(pi, dict):
+        d["manifest"] = json.dumps(pi, indent=2)
+    if doc.get("readme"):
+        d["readme"] = doc["readme"]
+        d["readmeMd"] = True
+    links = {"npm": "https://www.npmjs.com/package/" + name}
+    repo = _repo_url(v.get("repository"))
+    if repo:
+        links["repo"] = repo
+    if v.get("homepage"):
+        links["home"] = v["homepage"]
+    d["links"] = links
+    return d
+
+
 def store_detail(name):
     key = ("detail", name)
     now = time.time()
@@ -3838,14 +4151,20 @@ def store_detail(name):
         url = STORE_BASE + "/packages/" + urllib.parse.quote(name, safe="@/")
         try:
             html = _store_get(url)
-        except Exception as e:                      # noqa: BLE001
-            return {"error": "could not reach pi.dev: %s" % e}
+        except Exception:                           # noqa: BLE001
+            html = ""                               # 403, caida: npm
         d = {"name": name}
         dl = re.search(r'<dl class="definition-grid[^"]*">(.*?)</dl>',
                        html, re.S)
         if not dl:
-            return {"error":
-                    "catalog unreadable (pi.dev markup changed?)"}
+            try:
+                d = _npm_detail(name)
+            except Exception as e:                  # noqa: BLE001
+                return {"error": "could not reach pi.dev nor npm: %s" % e}
+            _store_cache[key] = (now, d)
+            d = dict(d)
+            d["installed"] = name in installed_names()
+            return d
         for dt, dd in re.findall(r'<dt>([^<]+)</dt><dd>(.*?)</dd>',
                                  dl.group(1), re.S):
             d[dt.strip().lower()] = _html.unescape(

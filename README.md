@@ -131,7 +131,9 @@ the fonts, all served locally so the page never calls out to anyone.
 | `PI_WEB_CWD` | none | project to open at startup |
 | `PI_WEB_STATE` | `state.json` | where recent projects are kept |
 | `PI_WEB_LOG` | `bridge.log` | log file when there is no console |
-| `PI_STORE_BASE` | `https://pi.dev` | package catalog the bridge browses |
+| `PI_STORE_BASE` | `https://pi.dev` | package details and type filter |
+| `PI_NPM_BASE` | `https://registry.npmjs.org` | package list and search |
+| `PI_NPM_DL` | `https://api.npmjs.org` | download counts when details come from npm |
 | `PI_PKG_CMD` | `pi` | JSON command list used instead of `pi install/remove` (tests) |
 | `PI_UPDATE_CHECK` | `on` | `off` stops the hourly check for a newer release |
 | `PI_AGGR_GRACE` | `5` | Seconds a stopped turn gets to end before aggressive abort kills its tool's processes |
@@ -808,8 +810,14 @@ of optional switches, each remembered per browser.
   README. Install and remove go through `pi install` / `pi remove`, which
   own the files; the confirm button waits three seconds, since a package
   runs code on this machine, and changes apply on the next restart. The
-  catalog has no JSON API, so the bridge reads the pages and caches them
-  for ten minutes.
+  list comes from npm's public search API: the gallery is every npm package
+  with the `pi-package` keyword. pi.dev blocks automated clients from its
+  own search and paging, and npm search does not sort by date or name, so
+  the bridge takes the top 1000 matches, sorts and filters them itself, and
+  reads each package's `pi` manifest for its type. A type filter without
+  text shows pi.dev's first page for that type. Details come from pi.dev,
+  or from npm when pi.dev refuses. Everything is cached for ten minutes,
+  types for a day.
 
 <p align="center">
   <img src="docs/store.png" width="300"
