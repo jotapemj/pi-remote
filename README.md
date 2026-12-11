@@ -122,6 +122,7 @@ the fonts, all served locally so the page never calls out to anyone.
 | `PI_PAIR_WAIT` | `120` | seconds a device scanned from *Connect device* waits for the PC to approve it |
 | `PI_TTS_DIR` | `voice/` | where the voice model is downloaded |
 | `PI_UPLOAD_DIR` | `~/.pi/agent/pi-remote-uploads` | where files sent from the phone (+ > Files) are saved, one folder per project |
+| `PI_CHAT_DIR` | `~/.pi/agent/pi-remote-chats` | the folder chats run in (a light pi with no project; see [Chats](#chats)) |
 | `PI_UPLOAD_MAX` | `104857600` | largest file accepted from the phone, in bytes (100 MB) |
 | `PI_MODELS_JSON` | none | explicit path to `models.json`, overriding `PI_AGENT_DIR` |
 | `PI_WEB_HOST` | `0.0.0.0` | bind address |
@@ -402,6 +403,36 @@ Removing a session does not delete it: pi has no delete over RPC, so the
   <img src="docs/folders.png" width="860"
        alt="The folder picker: a centred window over the blurred app on desktop, a bottom sheet on the phone, with the path, a use this folder button, and a card per subfolder">
 </p>
+
+### Chats
+
+Not everything is code. **New chat**, at the top of the rail, opens an
+ordinary conversation with no project: pi runs in its own folder
+(`~/.pi/agent/pi-remote-chats`, `PI_CHAT_DIR`) as a light assistant, with no
+coding prompt, no `AGENTS.md`/`CLAUDE.md`, no skills, extensions or MCP, and
+only the web search tools of [pi-web-access](https://www.npmjs.com/package/pi-web-access)
+when it is installed (no tools otherwise). The prompt is a few hundred
+characters instead of tens of thousands, so a local model answers sooner. It
+uses the global model and reasoning level.
+
+The ghost button beside it opens an **incognito** chat: pi runs with
+`--no-session`, and nothing is written to disk. The header reads *Incognito
+chat* with a ghost before it, and the composer gets a dashed border. Leaving
+an incognito chat that already has messages asks first, since the
+conversation is discarded. Chats never expire; they are removed by hand, to
+the same `_trash` as any session. Deleting the open conversation closes the
+rail and lands on a new, empty one.
+
+The rail shows **Recents** (projects and chats mixed, each with a `</>` or a
+speech-bubble icon), then **Chats** (the last five, and *see all*), then
+**Projects**. A new chat is titled *Chat* until it has a name; once named,
+*Chat* sits under the title. The project tools are gone inside a chat: git
+changes, files and background tasks, and the slash commands that belong to a
+project or to debugging (`/bash`, `/changes`, `/files`, `/tasks`, `/project`,
+`/cwd`, `/sessdir`, `/tree`, `/pend`, `/state`, `/ping`). Incognito also drops
+`/name`, `/export` and `/fork`.
+Switching to another conversation restarts pi, so with a turn running it asks
+first.
 
 Opening a project rebuilds the transcript from pi's own `get_messages`, so the
 history is the real session on disk, not something kept in memory.
@@ -984,7 +1015,9 @@ of optional switches, each remembered per browser.
     as the file name. Spanish uses blended voices (an English voice for the
     intonation, a Spanish one for the pronunciation); English uses the
     English voice alone. About twice real time on a 2017 laptop CPU, so
-    playback starts after the first sentence and never waits.
+    playback starts after the first sentence and never waits. While it
+    reads, the phone's media controls show it (lock screen, notification),
+    and pausing or stopping there stops the reading.
 
 <p align="center">
   <img src="docs/functions.png" width="300"
@@ -1074,8 +1107,8 @@ page cannot prevent. On return the page sends `{"type":"ping"}` and the
 bridge answers `{"type":"pong"}`. Without an answer within 1.5 s the page
 reconnects at once. A snapshot of the same conversation is merged into what
 is already drawn, not redrawn, so a quick return shows nothing. Only a cut
-longer than 1.5 s shows it: the line under the title, normally the project
-name, reads *no link* with the seconds, and the chat dims. Until the first
+longer than 1.5 s shows it: a red crossed-out cloud appears in the header,
+next to the settings button, and the chat dims. Until the first
 snapshot arrives the page never claims there is no project. The title keeps
 breathing while the socket is still trying. Only once it has dropped and 8 s
 have passed does a *No link* card offer a retry.

@@ -350,16 +350,24 @@ html.booted .curtain:not(.restarting):not(.pairing){display:none}
   font:600 15px/1.2 var(--sans); margin:0; letter-spacing:.01em;
 }
 .plate h1 > span{transition:opacity .22s ease}
+/* incognito: el fantasma delante del titulo */
+.plate .ttlrow{display:flex; align-items:center; gap:7px; min-width:0;
+  transform-origin:left center}
+.plate .ttlrow h1{flex:1; min-width:0}
+.tghost{flex:none; display:none; width:17px; height:17px; color:var(--ink)}
+.tghost svg{display:block; width:100%; height:100%}
+.ttlrow.inc .tghost{display:block}
 .plate h1 > span.out{opacity:0}
 .plate .sub{
   font:400 13px/1.3 var(--sans); color:var(--faint);
   opacity:0; height:0;
-  transition:opacity .3s ease, height .28s cubic-bezier(.32,.72,0,1);
+  transition:opacity .26s ease, height .26s cubic-bezier(.32,.72,0,1);
 }
 .plate .sub.on{opacity:1;height:18px}
-/* corte con el chat pintado: la linea del proyecto dice cuanto lleva */
-.plate .sub.linkoff{color:var(--amber);font-family:var(--mono);
-  font-size:12px;font-variant-numeric:tabular-nums}
+/* corte con el chat pintado: nube tachada roja antes del engranaje */
+.linkcloud{flex:none; display:block; padding:6px; color:var(--coral)}
+.linkcloud[hidden]{display:none}
+.linkcloud svg{display:block; width:20px; height:20px}
 /* version nueva sin leer: punto ambar en el engranaje, hasta abrir las
    notas de esa version (no se queda molestando para siempre) */
 #menuBtn{position:relative}
@@ -2326,12 +2334,28 @@ body.offline #feed{opacity:.55}
   background:transparent; color:var(--amber); border:1px solid var(--rule);
   margin-top:8px;
 }
-/* con proyectos ya guardados, anadir uno es una accion de vez en cuando:
-   baja a secundaria y deja mandar a recientes y proyectos */
-body.hasproj .addp:not(.ghost){
+/* lo diario es un chat nuevo: anadir proyecto es secundario siempre */
+#addBtn{
   background:transparent; color:var(--amber); border:1px solid var(--rule);
 }
-body.hasproj .addp:not(.ghost):hover{background:var(--surface)}
+#addBtn:hover{background:var(--surface)}
+/* nuevo chat + incognito (fantasma) a su derecha */
+.newrow{display:flex; gap:6px; margin-bottom:5px}
+.newrow .addp{flex:1; min-width:0; margin-bottom:0}
+.ghostb{flex:none; width:44px; display:grid; place-items:center; cursor:pointer;
+  background:transparent; color:var(--dim); border:1px solid var(--rule);
+  border-radius:var(--r-tool)}
+.ghostb svg{width:19px; height:19px}
+.ghostb:hover{background:var(--surface); color:var(--ink)}
+.ghostb.on{color:var(--amber); border-color:var(--amber)}
+.sess.all{color:var(--dim)}
+/* en un chat no hay proyecto: ni cambios de git ni tareas */
+body.chatmode #changesBtn, body.chatmode #bgStrip{display:none !important}
+/* incognito: el compositor con borde punteado. El dashed nativo da rayas
+   cortitas sin control: un canvas del tamano del campo (dashRing) pinta
+   rayas de 5 y huecos de 3,5, como el de Claude, y su animacion */
+body.dashon #box, body.dashon #box:focus{border-color:transparent}
+.dashring{position:absolute; left:0; top:0; pointer-events:none; display:none}
 .addp.ghost:hover{background:var(--surface)}
 /* ---------- buscar conversacion: pantalla completa sobre el rail ---------- */
 /* papelera y busqueda: bottom sheet con el mismo cromo que el picker de
@@ -2979,10 +3003,11 @@ body,.plate,.readout,footer,.tool,.ask,.pick{
 <header class="plate">
   <button class="iconbtn ico" id="railBtn" aria-label="projects"></button>
   <div class="txt">
-    <h1 class="mq" id="title"><span></span></h1>
+    <div class="ttlrow"><span class="tghost" id="tGhost" aria-hidden="true"></span><h1 class="mq" id="title"><span></span></h1></div>
     <div class="sub mq" id="sub"><span></span></div>
   </div>
   <button class="iconbtn ico" id="changesBtn" hidden><span class="chbadge" id="chBadge"></span></button>
+  <span class="linkcloud" id="linkCloud" role="img" hidden></span>
   <button class="iconbtn ico" id="menuBtn"></button>
 </header>
 
@@ -3035,11 +3060,14 @@ body,.plate,.readout,footer,.tool,.ask,.pick{
     <div class="railtop"><span>pi remote</span>
       <button class="foldb" id="foldBtn" aria-label="fold"></button>
     </div>
+    <div class="newrow"><button class="addp" id="newChatBtn"><span data-t="newChat"></span></button><button class="ghostb" id="ghostBtn"></button></div>
     <button class="addp" id="addBtn"><span data-t="addProject"></span></button>
     <button class="addp ghost" id="searchBtn"><span data-t="searchConv"></span></button>
     <div class="railscroll">
       <div class="shead" id="chatHead" data-t="recent"></div>
       <div id="chats"></div>
+      <div class="shead" id="convHead" data-t="chatsHead"></div>
+      <div id="convs"></div>
       <div class="shead" id="projHead" data-t="projects"></div>
       <div id="recents"></div>
     </div>
@@ -3213,6 +3241,13 @@ const ICONS = {
   cancel:"m330-288 150-150 150 150 42-42-150-150 150-150-42-42-150 150-150-150-42 42 150 150-150 150 42 42ZM480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-83 31.5-156t86-127Q252-817 325-848.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 82-31.5 155T763-197.5q-54 54.5-127 86T480-80Zm0-60q142 0 241-99.5T820-480q0-142-99-241t-241-99q-141 0-240.5 99T140-480q0 141 99.5 240.5T480-140Zm0-340Z",
   // tres puntos verticales (more_vert)
   more:"M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z",
+  // tipo de conversacion en Recientes, calcados de los de Android (JP):
+  // </> = de un proyecto (Code), dos bocadillos = chat
+  kindCode:"M6.83 6.73L2.41 11.43A0.9 0.9 0 0 0 3.73 12.66L8.14 7.96A0.9 0.9 0 0 0 6.83 6.73ZM2.42 12.67L6.84 17.23A0.9 0.9 0 0 0 8.13 15.98L3.72 11.42A0.9 0.9 0 0 0 2.42 12.67ZM15.72 7.97L20.28 12.67A0.9 0.9 0 0 0 21.58 11.42L17.02 6.72A0.9 0.9 0 0 0 15.72 7.97ZM20.29 11.41L15.73 15.97A0.9 0.9 0 0 0 17.01 17.24L21.57 12.68A0.9 0.9 0 0 0 20.29 11.41ZM12.19 3.79L9.84 19.95A0.9 0.9 0 0 0 11.62 20.21L13.97 4.05A0.9 0.9 0 0 0 12.19 3.79Z",
+  kindChat:"M5.03 14.6A6.35 6.35 0 1 1 15.83 8.24A0.9 0.9 0 0 0 17.51 7.6A8.15 8.15 0 1 0 3.65 15.76A0.9 0.9 0 0 0 5.03 14.6ZM3.58 14.69L1.85 17.36A0.9 0.9 0 0 0 3.36 18.34L5.09 15.67A0.9 0.9 0 0 0 3.58 14.69ZM2.58 18.75L8.79 18.87A0.9 0.9 0 0 0 8.82 17.07L2.62 16.95A0.9 0.9 0 0 0 2.58 18.75ZM16.45 19.7A3.74 3.74 0 1 1 19.47 18.16A0.9 0.9 0 0 0 20.93 19.22A5.54 5.54 0 1 0 16.45 21.5A0.9 0.9 0 0 0 16.45 19.7ZM16.43 21.5L21.38 21.6A0.9 0.9 0 0 0 21.42 19.8L16.46 19.7A0.9 0.9 0 0 0 16.43 21.5ZM22.17 20.24L20.97 18.23A0.9 0.9 0 0 0 19.43 19.15L20.63 21.16A0.9 0.9 0 0 0 22.17 20.24Z",
+  // incognito: ghost de Phosphor (regular, 256)
+  cloudOff:"M19.35 10.04C18.67 6.59 15.64 4 12 4c-1.48 0-2.85.43-4.01 1.17l1.46 1.46C10.21 6.23 11.08 6 12 6c3.04 0 5.5 2.46 5.5 5.5v.5H19c1.66 0 3 1.34 3 3 0 1.13-.64 2.11-1.56 2.62l1.45 1.45C23.16 18.16 24 16.68 24 15c0-2.64-2.05-4.78-4.65-4.96zM3 5.27l2.75 2.74C2.56 8.15 0 10.77 0 14c0 3.31 2.69 6 6 6h11.73l2 2L21 20.73 4.27 4 3 5.27zM7.73 10l8 8H6c-2.21 0-4-1.79-4-4s1.79-4 4-4h1.73z",
+  ghost:"M112,116a12,12,0,1,1-12-12A12,12,0,0,1,112,116Zm44-12a12,12,0,1,0,12,12A12,12,0,0,0,156,104Zm68,16v96a8,8,0,0,1-13.07,6.19l-24.26-19.85L162.4,222.19a8,8,0,0,1-10.13,0L128,202.34l-24.27,19.85a8,8,0,0,1-10.13,0L69.33,202.34,45.07,222.19A8,8,0,0,1,32,216V120a96,96,0,0,1,192,0Zm-16,0a80,80,0,0,0-160,0v79.12l16.27-13.31a8,8,0,0,1,10.13,0l24.27,19.85,24.26-19.85a8,8,0,0,1,10.14,0l24.26,19.85,24.27-19.85a8,8,0,0,1,10.13,0L208,199.12Z",
   // bocadillo de conversacion
   chat:"M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z",
   // cuadrito con lapiz (edit_square): chat nuevo
@@ -3234,7 +3269,8 @@ const ICONS = {
   shield:"M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z",
 };
 // viewBox por icono: los Symbols de fonts.google.com vienen en 0 -960 960 960
-const VB = { selEnd: "0 -960 960 960", cancel: "0 -960 960 960" };
+const VB = { selEnd: "0 -960 960 960", cancel: "0 -960 960 960",
+             ghost: "0 0 256 256" };
 const ico = (k, cls) => ICONS[k]
   ? `<svg class="i${cls ? " " + cls : ""}" viewBox="${VB[k] || "0 0 24 24"}"`
     + ` fill="currentColor" aria-hidden="true"><path d="${ICONS[k]}"/></svg>`
@@ -4848,8 +4884,191 @@ function wireAsk(el, it){
 }
 
 /* ---------- state ---------- */
+/* curva cubic-bezier como la de CSS: x(t) -> t por Newton, luego y(t) */
+function bezier(x1, y1, x2, y2){
+  const f = (a, b, t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const d = (a, b, t) => 3 * a * (1 - t) * (1 - t) + 6 * (b - a) * t * (1 - t) + 3 * (1 - b) * t * t;
+  return x => {
+    if(x <= 0) return 0; if(x >= 1) return 1;
+    let t = x;
+    for(let i = 0; i < 8; i++){
+      const dx = f(x1, x2, t) - x, dd = d(x1, x2, t);
+      if(Math.abs(dx) < 1e-5 || !dd) break;
+      t = Math.min(1, Math.max(0, t - dx / dd));
+    }
+    return f(y1, y2, t);
+  };
+}
+/* el rail en movil tarda 300 ms en irse: lo que cambia al cerrarlo espera
+   a que acabe (+60 ms) o se juega tapado */
+let railShut = 0;
+const railWait = () => new Promise(r =>
+  setTimeout(r, Math.max(0, railShut + 360 - performance.now())));
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* borde punteado del incognito (portado de Android). Dos mitades desde
+   arriba en el centro hasta abajo en el centro; cada una con un numero
+   entero de periodos (factor k) y empezando con media raya, asi arriba y
+   abajo se juntan en una raya entera. dash: cuanto esta dibujado (0-1);
+   shine: la ola de brillo de la cabeza (45 % final, de --faint a --ink,
+   t^2, grosor x1,35 en la punta). El borde normal va a 1 - dash */
+const dashRing = (() => {
+  const b = $("#box"), cv = document.createElement("canvas");
+  cv.className = "dashring"; cv.setAttribute("aria-hidden", "true");
+  b.after(cv);
+  const g = cv.getContext("2d");
+  const E_DRAW = bezier(.35, 0, .45, 1), E_FADE = bezier(0, 0, .2, 1),
+        E_LIGHT = bezier(.4, 0, 1, 1);
+  let on = false, seen = false, gen = 0, dash = 0, shine = 0, halves = [];
+  // color css -> [r,g,b,a] normalizado por el propio canvas
+  const rgba = c => { g.fillStyle = "#000"; g.fillStyle = c; const v = g.fillStyle;
+    if(v[0] === "#") return [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16)).concat(1);
+    const m = v.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m[3] ?? 1]; };
+  const geom = () => {
+    const w = b.offsetWidth, h = b.offsetHeight, dpr = window.devicePixelRatio || 1;
+    cv.style.left = b.offsetLeft + "px"; cv.style.top = b.offsetTop + "px";
+    cv.style.width = w + "px"; cv.style.height = h + "px";
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const rad = Math.min(parseFloat(getComputedStyle(b).borderTopLeftRadius) || 26, h / 2);
+    const x0 = .5, y0 = .5, x1 = w - .5, y1 = h - .5, c = w / 2,
+          q = Math.max(0, Math.min(rad - .5, (w - 1) / 2, (h - 1) / 2));
+    // mitad derecha muestreada cada ~1 px; la izquierda es su espejo
+    const pts = [[c, y0]], line = (x, y) => {
+      const [px, py] = pts[pts.length - 1], n = Math.max(1, Math.ceil(Math.hypot(x - px, y - py)));
+      for(let i = 1; i <= n; i++) pts.push([px + (x - px) * i / n, py + (y - py) * i / n]);
+    }, arc = (cx, cy, a0, a1) => {
+      const n = Math.max(1, Math.ceil(q * Math.abs(a1 - a0)));
+      for(let i = 1; i <= n; i++){ const a = a0 + (a1 - a0) * i / n;
+        pts.push([cx + q * Math.cos(a), cy + q * Math.sin(a)]); }
+    };
+    line(x1 - q, y0); arc(x1 - q, y0 + q, -Math.PI / 2, 0);
+    line(x1, y1 - q); arc(x1 - q, y1 - q, 0, Math.PI / 2); line(c, y1);
+    let acc = 0;
+    const right = pts.map((pt, i) => { if(i) acc += Math.hypot(pt[0] - pts[i - 1][0], pt[1] - pts[i - 1][1]);
+      return [pt[0], pt[1], acc]; });
+    const L = acc, kk = L / (Math.max(1, Math.round(L / 8.5)) * 8.5);
+    halves = [right, right.map(([x, y, s]) => [w - x, y, s])];
+    halves.L = L; halves.per = 8.5 * kk; halves.dl = 5 * kk;
+  };
+  const draw = () => {
+    if(!halves.length) return;
+    g.clearRect(0, 0, cv.width, cv.height);
+    // el borde normal a 1 - dash mientras se anima
+    if(dash > 0 && dash < 1 || shine > 0){
+      b.style.transitionProperty = "padding, background-color, color";
+      b.style.borderColor = `color-mix(in srgb, var(--rule) ${Math.round((1 - dash) * 100)}%, transparent)`;
+    }
+    if(dash <= 0) return;
+    const cs = getComputedStyle(document.documentElement);
+    const lo = rgba(cs.getPropertyValue("--faint").trim()), hi = rgba(cs.getPropertyValue("--ink").trim());
+    lo[3] *= .55;
+    const {L, per, dl} = halves, drawn = L * dash, wl = drawn * .45;
+    const style = lv => {             // lv: 0..14, escalon de la ola
+      const t = lv / 14, m = i => lo[i] + (hi[i] - lo[i]) * t;
+      g.strokeStyle = `rgba(${m(0)},${m(1)},${m(2)},${m(3)})`;
+      g.lineWidth = 1 + .35 * t;
+    };
+    g.lineCap = "butt"; g.lineJoin = "round";
+    for(const pts of halves){
+      let cur = -1, open = false;
+      const flush = () => { if(open) g.stroke(); open = false; };
+      for(let i = 1; i < pts.length; i++){
+        const [ax, ay] = pts[i - 1], [bx, by, sb] = pts[i], sm = sb - .5;
+        if(pts[i - 1][2] >= drawn) break;
+        const inDash = ((sm + dl / 2) % per) < dl;
+        if(!inDash){ flush(); cur = -1; continue; }
+        let lv = 0;
+        if(shine > 0 && wl > 0){
+          const t = Math.min(1, Math.max(0, (sm - (drawn - wl)) / wl));
+          lv = Math.round(t * t * shine * 14);
+        }
+        const ex = sb > drawn ? ax + (bx - ax) * (drawn - pts[i - 1][2]) / (sb - pts[i - 1][2]) : bx,
+              ey = sb > drawn ? ay + (by - ay) * (drawn - pts[i - 1][2]) / (sb - pts[i - 1][2]) : by;
+        if(!open || lv !== cur){ flush(); style(lv); g.beginPath(); g.moveTo(ax, ay); open = true; cur = lv; }
+        g.lineTo(ex, ey);
+      }
+      flush();
+    }
+  };
+  const show = v => { cv.style.display = v ? "block" : "none"; if(v){ geom(); draw(); } };
+  const settle = () => {             // fin: el CSS vuelve a mandar
+    b.style.borderColor = ""; b.style.transitionProperty = "";
+    document.body.classList.toggle("dashon", on);
+    if(!on){ dash = 0; shine = 0; show(false); } else draw();
+  };
+  const tween = (key, to, ms, ease, my) => new Promise(done => {
+    const from = key === "dash" ? dash : shine, t0 = performance.now();
+    if(from === to || ms <= 0){ key === "dash" ? dash = to : shine = to; draw(); return done(true); }
+    const step = now => {
+      if(my !== gen) return done(false);
+      const p = Math.min(1, (now - t0) / ms), v = from + (to - from) * ease(p);
+      key === "dash" ? dash = v : shine = v; draw();
+      p < 1 ? requestAnimationFrame(step) : done(true);
+    };
+    requestAnimationFrame(step);
+  });
+  const ring = () => { if(cv.style.display === "block"){ geom(); draw(); } };
+  // v: incognito si/no. La primera vez (arranque) sin animacion
+  ring.set = async v => {
+    v = !!v;
+    if(v === on && seen) return;
+    on = v; const my = ++gen;
+    if(!seen || reducedMotion()){ seen = true; dash = on ? 1 : 0; shine = 0;
+      show(on); settle(); return; }
+    await railWait(); if(my !== gen) return;
+    if(on){
+      if(cv.style.display !== "block"){ dash = 0; show(true); }
+      if(dash < 1){ shine = 1;
+        if(!await tween("dash", 1, 650 * (1 - dash), E_DRAW, my)) return; }
+      if(!await tween("shine", 0, 475 * shine, E_FADE, my)) return;
+    } else {
+      document.body.classList.remove("dashon");
+      if(!await tween("shine", 1, 380 * (1 - shine), E_LIGHT, my)) return;
+      // misma curva que la entrada: acaba despacio
+      if(!await tween("dash", 0, 520 * dash, E_DRAW, my)) return;
+    }
+    settle();
+  };
+  ring.state = () => ({dash, shine, on});
+  if(window.ResizeObserver) new ResizeObserver(ring).observe(b);
+  // tema nuevo: otros colores
+  new MutationObserver(ring).observe(document.documentElement, {attributes: true});
+  return ring;
+})();
+/* cabecera al entrar/salir de incognito: fantasma + titulo como un bloque.
+   Sale el viejo (110 ms), entra el nuevo: fundido 240, sube desde 1/3 de su
+   alto y escala .9 -> 1 en 320 ms. Nunca los dos a la vez */
+let headInc = null, headBusy = false, headInstant = false;
+/* chat sin nombre y sin respuesta aun: el titulo es "Chat", sin linea
+   debajo. Con respuesta (o nombre) vuelve la linea "Chat" */
+const hasReply = () => [...nodes.values()].some(e => e.__item && e.__item.kind === "assistant");
+const chatBare = () => !!state.chat && !state.incognito && !state.sessionName && !hasReply();
+async function headSwap(inc){
+  const row = $("#title").parentNode, E = "cubic-bezier(.32,.72,0,1)";
+  const apply = () => { row.classList.toggle("inc", inc);
+    headBusy = false; headInstant = true; paint(); headInstant = false; };
+  if(headInc === null || reducedMotion()){ headInc = inc; apply(); return; }
+  headInc = inc; headBusy = true;
+  await railWait();
+  if(headInc !== inc) return;
+  $("#sub").classList.toggle("on", !inc && !chatBare());   // se pliega a la vez
+  await row.animate([{opacity: 1}, {opacity: 0}],
+                    {duration: 110, easing: "linear", fill: "forwards"}).finished.catch(() => {});
+  if(headInc !== inc) return;
+  apply();
+  const dy = row.offsetHeight / 3;
+  row.animate([{opacity: 0}, {opacity: 1}], {duration: 240, easing: E, fill: "forwards"});
+  row.animate([{transform: `translateY(${dy}px) scale(.9)`}, {transform: "none"}],
+              {duration: 320, easing: E});
+}
 function paint(){
   paintUpdDot();
+  document.body.classList.toggle("chatmode", !!state.chat);
+  document.body.classList.toggle("incog", !!state.incognito);
+  dashRing.set(state.incognito);
+  if(state.cwd && !!state.incognito !== headInc && !headBusy) headSwap(!!state.incognito);
+  $("#ghostBtn").classList.toggle("on", !!state.incognito);
   const has = !!state.cwd;
   if(has) CWD = state.cwd;
   // mientras trabaja el boton para, y para eso no hace falta texto
@@ -4865,20 +5084,28 @@ function paint(){
     $("#sub").classList.remove("on");   // se desvanece
     $("#cmeta").textContent = "";
   } else {
-    if(sessLoading){
+    if(headBusy){
+      // cambiando de modo: la cabecera la pinta headSwap al final
+    } else if(state.incognito){
+      title(T("incogChat"));             // fijo: incognito no se autonombra
+    } else if(sessLoading){
       if(state.sessionName) resolveTitle();               // llego: fade-in
       else $("#title").firstElementChild.classList.add("out");  // en blanco
     } else if(state.sessionName){
       title(state.sessionName);
+    } else if(chatBare()){
+      title(T("chatKind"));
     } else {
       // sesion sin nombre: mascara en el idioma activo; el nombre real
       // llega luego con /name (autonombrado o manual)
       title(T("untitled"));
     }
-    if(!linkShown)                       // cortado: ahi va "sin enlace"
-      $("#sub").firstElementChild.textContent =
-        CWD.split(/[\\/]/).filter(Boolean).pop() || CWD;
-    $("#sub").classList.add("on");
+    if(!headBusy)
+      $("#sub").firstElementChild.textContent = state.chat
+        ? T("chatKind")
+        : CWD.split(/[\\/]/).filter(Boolean).pop() || CWD;
+    // incognito: el titulo ya lo dice todo, sin linea debajo
+    if(!headBusy) $("#sub").classList.toggle("on", !state.incognito && !chatBare());
     // procedencia: si el proyecto confiado trae overrides, son suyos
     const ps = state.projSettings || {};
     const prov = state.projTrusted
@@ -4900,6 +5127,8 @@ function paint(){
   // the readout is for work in progress: not while pi waits on you
   document.body.classList.toggle("waiting", !!state.waiting);
   const busy = state.running && !state.waiting;
+  // otra conversacion: la barra se va y vuelve con su primer turno
+  if((state.sessionFile || "") !== barSess){ barSess = state.sessionFile || ""; barShown = false; }
   const wasHidden = $("#readout").hidden;
   if(busy) barShown = true;                 // una vez aparece, se queda
   $("#readout").hidden = !(busy || barShown);
@@ -4954,7 +5183,7 @@ function title(name){
     el.classList.remove("out");
     marqueeAll($("#title").parentNode);
   };
-  if(!el.textContent) return done();     // primera vez: sin fundido
+  if(!el.textContent || headInstant) return done();   // primera vez o bloque: sin fundido
   el.classList.add("out");
   setTimeout(done, 220);
 }
@@ -4967,7 +5196,8 @@ function resolveTitle(){
   const el = $("#title").firstElementChild;
   // sin nombre: la mascara en el idioma activo; el nombre real entra luego
   // con fade. El subtitulo ya muestra la carpeta.
-  el.textContent = state.sessionName || T("untitled");
+  el.textContent = state.sessionName || T(chatBare() ? "chatKind" : "untitled");
+  if(!headBusy) $("#sub").classList.toggle("on", !!state.cwd && !state.incognito && !chatBare());
   el.classList.add("out");                                 // parte invisible
   requestAnimationFrame(()=> el.classList.remove("out"));  // y funde a la vista
   marqueeAll($("#title").parentNode);
@@ -5121,7 +5351,10 @@ function openRail(){
   setTimeout(()=> marqueeAll($("#rail")), 320);
 }
 function closeRail(){
-  $("#rail").classList.remove("on");
+  const r = $("#rail");
+  if(r.classList.contains("on") && getComputedStyle(r).position === "fixed")
+    railShut = performance.now();
+  r.classList.remove("on");
   hideScrim();
 }
 /* clic derecho en una fila: su menu (el gesto de escritorio;
@@ -5357,51 +5590,94 @@ function projMenu(anchor, r, dots){
   ], dots);
 }
 
+/* abrir otra conversacion relanza pi: un turno en marcha se corta. Se
+   avisa antes (chat <-> proyecto y sesion <-> sesion) */
+function guardSwitch(go){
+  // incognito empezado: su aviso ya cubre el corte, no dos dialogos
+  if(state.running && !incogLive()) confirmModal(T("cutQ"), esc(T("cutB")), go);
+  else go();
+}
+function openConv(path, session){
+  closeRail();
+  guardSwitch(() => send({type:"open_project", path, session}));
+}
+/* chat nuevo; incog = no se guarda. Mismo modo ya abierto: sesion nueva en
+   el mismo pi; si no, pi ligero en la carpeta de chats */
+function newChat(incog){
+  closeRail();
+  guardSwitch(() => {
+    if(state.chat && !!state.incognito === !!incog) send({type:"new_session"});
+    else send({type:"open_project", path: state.chatDir, incognito: !!incog});
+  });
+}
+const samePath = (a, b) => !!a && !!b
+  && a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+const isChatPath = p => !!p && !!state.chatDir
+  && p.toLowerCase() === state.chatDir.toLowerCase();
 function sessMenu(anchor, projPath, x, dots){
   ctxPopup(anchor, [
-    {icon:"session", label:T("openSession"), run:()=>{
-      closeRail();
-      send({type:"open_project", path:projPath, session:x.path}); }},
+    {icon:"session", label:T("openSession"), run:()=> openConv(projPath, x.path)},
     {icon:"remove", bad:true, label:T("deleteSession"), run:()=>
-      confirmModal(T("deleteQ"), esc(T("deleteB")),
-                   ()=>send({type:"delete_session", path:x.path}))},
+      confirmModal(T("deleteQ"), esc(T("deleteB")), ()=>{
+        // la abierta (chat o sesion de proyecto): fuera el rail, que se vea
+        // la sesion nueva con su saludo
+        if(samePath(x.path, state.sessionFile)) closeRail();
+        send({type:"delete_session", path:x.path});
+      })},
   ], dots);
 }
 
 let chatsKey = null;                 // solo repintar cuando cambia el conjunto
 async function loadChats(){
-  let d;
+  let d, c;
+  const q = "/api/search?token=" + encodeURIComponent(TOKEN);
   try {
-    d = await (await fetch("/api/search?token=" + encodeURIComponent(TOKEN)))
-      .json();
+    [d, c] = await Promise.all([fetch(q).then(r => r.json()),
+                                fetch(q + "&scope=chats").then(r => r.json())]);
   } catch(e){ return; }
+  // recientes: proyectos y chats juntos; el icono dice cual es cual
   const list = $("#chats");
   list.innerHTML = "";
   (d.results || []).slice(0, 4).forEach(x=>{
     const b = pickBtn({
-      cls:"sess", label:x.label,
+      cls:"sess", icon: isChatPath(x.cwd) ? "kindChat" : "kindCode",
+      label:x.label,
       hint:projName(x.cwd) + "  ·  " + when(x.mtime*1000),
       dots: d => sessMenu(b, x.cwd, x, d),
-      run: () => { closeRail();
-        send({type:"open_project", path:x.cwd, session:x.path}); }});
+      run: () => openConv(x.cwd, x.path)});
     ctxMenu(b, () => sessMenu(b, x.cwd, x));
     list.appendChild(b);
   });
   $("#chatHead").hidden = !(d.results || []).length;
-  marqueeAll(list);
+  // chats: los 5 ultimos y, si hay mas, "ver todos" (la busqueda, solo chats)
+  const cl = $("#convs"), cs = c.results || [];
+  cl.innerHTML = "";
+  cs.slice(0, 5).forEach(x=>{
+    const b = pickBtn({
+      cls:"sess", label:x.label, hint:when(x.mtime*1000),
+      dots: d => sessMenu(b, x.cwd, x, d),
+      run: () => openConv(x.cwd, x.path)});
+    ctxMenu(b, () => sessMenu(b, x.cwd, x));
+    cl.appendChild(b);
+  });
+  if(cs.length > 5)
+    cl.appendChild(pickBtn({cls:"sess all", label:T("seeAll"),
+                            run: () => openSearch("chats")}));
+  $("#convHead").hidden = !cs.length;
+  marqueeAll(list); marqueeAll(cl);
 }
 function maybeChats(){
   // el nombre de sesion cuenta: un /name no cambia el conjunto de
   // proyectos, pero deja las etiquetas de recientes viejas
   const k = JSON.stringify((state.recent || []).map(r=>r.path)) + state.cwd
-          + "|" + (state.sessionName || "");
+          + "|" + (state.sessionName || "") + "|" + (state.sessionFile || "");
   if(k === chatsKey) return;
   chatsKey = k;
   loadChats();
 }
 
 /* ---------- buscar conversacion: pantalla completa sobre el rail ---------- */
-let searchT = null, searchBusy = 0;
+let searchT = null, searchBusy = 0, searchScope = "";
 function searchRow(x){
   const b = document.createElement("button");
   b.className = "srow";
@@ -5409,8 +5685,7 @@ function searchRow(x){
     + `<small><span class="sp">${esc(projName(x.cwd))}</span>`
     + `<span class="sd"> · ${esc(when(x.mtime*1000))}</span></small>`
     + `<span class="dotsb" role="button" aria-label="${esc(T("menu"))}">` + ico("more") + `</span>`;
-  b.onclick = () => { closeSearch();
-    send({type:"open_project", path:x.cwd, session:x.path}); };
+  b.onclick = () => { closeSearch(); openConv(x.cwd, x.path); };
   const dots = b.querySelector(".dotsb");
   dots.onclick = e => { e.stopPropagation();
     sessMenu(b, x.cwd, x, dots); };
@@ -5423,14 +5698,16 @@ async function doSearch(){
   let d;
   try {
     d = await (await fetch("/api/search?token=" + encodeURIComponent(TOKEN)
-      + "&q=" + encodeURIComponent(q))).json();
+      + "&q=" + encodeURIComponent(q)
+      + (searchScope ? "&scope=" + searchScope : ""))).json();
   } catch(e){ return; }
   if(n !== searchBusy) return;           // ya llego una consulta mas nueva
   const list = $("#searchList");
   list.innerHTML = "";
   (d.results || []).forEach(x => list.appendChild(searchRow(x)));
 }
-function openSearch(){
+function openSearch(scope){
+  searchScope = scope === "chats" ? "chats" : "";   // de onclick llega un evento
   closeRail(); showScrim();
   $("#searchView").classList.add("on"); navArm();
   $("#searchInput").value = "";
@@ -5584,8 +5861,7 @@ function fillSubs(group, path){
       cls:"sess", label:x.label,
       hint:when(x.mtime*1000),
       dots: d => sessMenu(b, path, x, d),
-      run: () => { closeRail();
-        send({type:"open_project", path, session:x.path}); }});
+      run: () => openConv(path, x.path)});
     ctxMenu(b, () => sessMenu(b, path, x));
     inner.appendChild(b);
   });
@@ -5596,6 +5872,11 @@ $("#menuBtn").innerHTML = ico("settings");
 $("#changesBtn").insertAdjacentHTML("afterbegin", ico("diff"));
 $("#changesBtn").onclick = () => openChanges();
 $("#addBtn").insertAdjacentHTML("afterbegin", ico("add"));
+$("#newChatBtn").insertAdjacentHTML("afterbegin", ico("kindChat"));
+$("#ghostBtn").innerHTML = ico("ghost");
+$("#tGhost").innerHTML = ico("ghost");
+$("#newChatBtn").onclick = () => newChat(false);
+$("#ghostBtn").onclick = () => newChat(true);
 $("#send").querySelector(".go").innerHTML = ico("up");
 $("#send").querySelector(".halt").innerHTML = ico("halt");
 $("#send").querySelector(".chk").innerHTML = ico("check");
@@ -5646,7 +5927,8 @@ $("#slimLogo").onclick = () => setFolded(false);
 function slimTips(){
   const tips = {slimNew: "newSession", slimSearch: "searchConv",
                 slimChat: "sessions", slimTrash: "trashTitle",
-                trashBtn: "trashTitle", changesBtn: "changes"};
+                trashBtn: "trashTitle", changesBtn: "changes",
+                ghostBtn: "incogChat"};
   for(const id in tips){
     const b = $("#" + id);
     if(b){ b.dataset.tip = T(tips[id]); b.setAttribute("aria-label", b.dataset.tip); }
@@ -5800,7 +6082,7 @@ function closeModal(){
    Guardar (o Enter) lo manda si cambio y no queda vacio; el velo o Esc
    cierran sin mandar. Solo con una sesion abierta en un proyecto */
 function renameTitle(){
-  if(!state.cwd) return;
+  if(!state.cwd || state.incognito) return;   // incognito: titulo fijo
   try { if(navigator.vibrate) navigator.vibrate(10); } catch(e){}
   const cur = state.sessionName || "";
   openModal(T("convTitle"), `<input class="titlein" id="titleIn" type="text"`
@@ -5990,7 +6272,7 @@ function themeModal(){
 const LANG_NAME = {en:"English", es:"Espa\u00f1ol", de:"Deutsch",
                    fr:"Fran\u00e7ais", pt:"Portugu\u00eas", zh:"中文"};
 function helpModal(){
-  const rows = CMDS.map(c =>
+  const rows = CMDS.filter(cmdOk).map(c =>
     `<dt>/${esc(c.n)}${c.arg ? " &lt;" + esc(argOf(c)) + "&gt;" : ""}</dt>`
     + `<dd>${esc(hintOf(c))}</dd>`).join("");
   modal(T("help"), "<dl>" + rows + "</dl>");
@@ -6047,7 +6329,7 @@ function elapsed(){
   return Math.max(0, Math.round(Date.now()/1000 - state.startedAt)) + "s";
 }
 /* piensa = trabaja pero no ha escrito texto en el ultimo instante */
-let lastDelta = 0, barShown = false, ctxIntro = false;   // secuencia de entrada de la barra
+let lastDelta = 0, barShown = false, barSess = "", ctxIntro = false;   // secuencia de entrada de la barra
 function thinking(){
   return state.running && !state.waiting && Date.now() - lastDelta > 700;
 }
@@ -6358,20 +6640,33 @@ function linkUp(){
   paintLink();
 }
 function linkMs(){ return linkDownAt ? Date.now() - linkDownAt : 0; }
+/* nube tachada en la cabecera: entra fundido 200 + escala .6 -> 1 en 240,
+   sale fundido 180 + escala a .6 en 200 */
+function cloudShow(v){
+  const c = $("#linkCloud"), E = "cubic-bezier(.32,.72,0,1)";
+  c.getAnimations().forEach(a => a.cancel());
+  clearTimeout(c.__t);
+  if(v){
+    if(!c.firstChild) c.innerHTML = ico("cloudOff");
+    c.setAttribute("aria-label", T("linkOffT")); c.title = T("linkOffT");
+    c.hidden = false;
+    if(REDUCED) return;
+    c.animate([{opacity: 0}, {opacity: 1}], {duration: 200, easing: E});
+    c.animate([{transform: "scale(.6)"}, {transform: "none"}], {duration: 240, easing: E});
+  } else if(!c.hidden){
+    if(REDUCED){ c.hidden = true; return; }
+    c.animate([{opacity: 1}, {opacity: 0}], {duration: 180, easing: E, fill: "forwards"});
+    c.animate([{transform: "none"}, {transform: "scale(.6)"}], {duration: 200, easing: E, fill: "forwards"});
+    c.__t = setTimeout(() => { c.hidden = true; c.getAnimations().forEach(a => a.cancel()); }, 200);
+  }
+}
 function paintLink(){
-  const ms = linkMs(), sub = $("#sub");
-  // el corte se dice en la linea bajo el titulo (decision de JP: nada que
+  const ms = linkMs();
+  // con el chat pintado el corte lo dice la nube de la cabecera (nada que
   // flote ni tape el chat); al arrancar lo cuenta la tarjeta del centro
   const show = !firstSnap && ms >= LINK_GRACE;
   document.body.classList.toggle("offline", show);
-  if(show){
-    sub.firstElementChild.textContent = T("linkDown") + " · " + Math.floor(ms / 1000) + " s";
-    sub.classList.add("on", "linkoff");
-  } else if(linkShown){
-    sub.classList.remove("linkoff");
-    linkShown = false;                 // antes del paint: si no, no repone
-    paint();                           // vuelve el nombre del proyecto
-  }
+  if(show !== linkShown) cloudShow(show);
   linkShown = show;
   if(firstSnap){
     if(linkOff()) boot();              // fuera el telon: que se vea el reintento
@@ -6434,7 +6729,11 @@ function connect(){
     const m = JSON.parse(e.data);
     clearTimeout(pongT);                 // cualquier mensaje prueba que vive
     if(m.type === "pong") return;
-    if(m.type === "snapshot" && mergeSnapshot(m)) linkUp();
+    if(m.type === "snapshot" && mergeSnapshot(m)){
+      linkUp();
+      // tras "cleared" (sesion nueva) el breathe esperaba 8 s a su tope
+      if(!state.loading) spinner(false);
+    }
     else if(m.type === "snapshot"){
       linkUp();
       // el skeleton del titulo se va con el historial: get_state sale antes
@@ -6475,7 +6774,9 @@ function connect(){
       });
     }
     else if(m.type === "item"){
+      const bare = m.item.kind === "assistant" && chatBare();
       render(m.item);
+      if(bare) paint();
       if(m.item.streaming) noteRate((m.item.text || "").length);
       if(m.item.kind === "assistant" && m.item.streaming
          && motion === "block" && !REDUCED){
@@ -6608,7 +6909,19 @@ function applyState(m){
     gitAsked = true; send({type:"git_status"});
   }
 }
-const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+const sendRaw = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+/* incognito con mensajes: salir lo descarta para siempre. Todo cambio de
+   conversacion pasa por send(), asi que se avisa aqui una sola vez */
+const LEAVE = new Set(["open_project", "new_session", "switch_session", "fork"]);
+const incogLive = () => !!state.incognito
+  && [...nodes.values()].some(e => e.__item && e.__item.kind === "user");
+const send = o => {
+  if(o && LEAVE.has(o.type) && incogLive()){
+    openModal(T("incogQ"), esc(T("incogB")), () => sendRaw(o), {ok: T("incogOk")});
+    return false;
+  }
+  return sendRaw(o);
+};
 /* rpc con promesa: intercepta la respuesta del comando pedido y deja pasar
    el resto al handler normal */
 function rpc(type, data){
@@ -6628,7 +6941,8 @@ function rpc(type, data){
 const CMDS = [
   {n:"project", h:"Pick the folder pi works in", hEs:"Elige la carpeta donde trabaja pi",      run:()=>browse("")},
   {n:"resume",  h:"Switch to another session", hEs:"Cambiar a otra sesión",        run:()=>loadSessions()},
-  {n:"new",     h:"Start a new session", hEs:"Empezar una sesión nueva",              run:()=>confirmModal(T("newQ"), esc(T("newB")),
+  {n:"new",     h:"Start a new session", hEs:"Empezar una sesión nueva",              run:()=>incogLive() ? send({type:"new_session"})
+                   : confirmModal(T("newQ"), esc(T("newB")),
                      ()=>send({type:"new_session"}))},
   {n:"name",    h:"Set the session name", hEs:"Poner nombre a la sesión",   arg:"label", argEs:"etiqueta",
                 run:a=>a&&send({type:"set_session_name", name:a})},
@@ -6668,13 +6982,13 @@ const CMDS = [
                 hEs:"Vaciar la cola de mensajes",
                 run:()=>confirmModal(T("clearqQ"), "",
                                      ()=>send({type:"clear_queue"}))},
-  {n:"bash",    h:"Run a command, skipping the model", hEs:"Ejecutar un comando saltando el modelo", arg:"command", argEs:"comando",
+  {n:"bash",            h:"Run a command, skipping the model", hEs:"Ejecutar un comando saltando el modelo", arg:"command", argEs:"comando",
                 run:a=>a&&send({type:"bash", id:"web", command:a})},
-  {n:"changes", h:"Files changed in the repository", hEs:"Ficheros cambiados en el repositorio",
+  {n:"changes",         h:"Files changed in the repository", hEs:"Ficheros cambiados en el repositorio",
                 run:()=>openChanges("changes")},
-  {n:"files",   h:"Browse the project files", hEs:"Ver los ficheros del proyecto",
+  {n:"files",           h:"Browse the project files", hEs:"Ver los ficheros del proyecto",
                 run:()=>openChanges("files")},
-  {n:"tasks",   h:"Background tasks of this project", hEs:"Tareas en segundo plano del proyecto",
+  {n:"tasks",           h:"Background tasks of this project", hEs:"Tareas en segundo plano del proyecto",
                 run:()=>openBgList()},
   {n:"tree",    h:"See every branch of the session", hEs:"Ver todas las ramas de la sesi\u00f3n",
                 run:()=>openTree()},
@@ -6693,6 +7007,13 @@ const CMDS = [
 ];
 // alfabetico: paleta y ayuda leen esta misma lista
 CMDS.sort((a, b) => a.n.localeCompare(b.n));
+/* en un chat sobra lo de proyecto y depuracion; en incognito, ademas, lo
+   que nombra, guarda en disco o ramifica (--no-session) */
+const CHAT_OFF = new Set(["bash", "changes", "files", "tasks", "project", "cwd",
+                          "sessdir", "tree", "pend", "state", "ping"]);
+const INCOG_OFF = new Set(["name", "export", "fork"]);
+const cmdOk = c => !(state.chat && CHAT_OFF.has(c.n))
+  && !(state.incognito && INCOG_OFF.has(c.n));
 
 let localId = -1;
 function note(text){
@@ -7445,7 +7766,7 @@ function caretToEnd(){
 function paintPalette(){
   const q = query();
   if(q === null) return closePalette();
-  shown = CMDS.filter(c => c.n.startsWith(q.toLowerCase()));
+  shown = CMDS.filter(c => c.n.startsWith(q.toLowerCase()) && cmdOk(c));
   if(!shown.length){
     plist.innerHTML = `<div class="none">no command matches /${esc(q)}</div>`;
     palette.classList.add("open"); return;
@@ -7492,7 +7813,7 @@ function choose(c){
 }
 function runLine(text){
   const m = text.match(/^\/(\S+)\s*([\s\S]*)$/);
-  const c = CMDS.find(x => x.n === m[1].toLowerCase());
+  const c = CMDS.find(x => x.n === m[1].toLowerCase() && cmdOk(x));
   if(!c) return note(`no command called /${m[1]}. type / to see the list`);
   if(c.arg && !m[2].trim()) return note(`/${c.n} <${argOf(c)}>`);
   kbDown(); c.run(m[2].trim());
@@ -7567,7 +7888,7 @@ function stopSending(){ clearTimeout(sendTimer);
 const LANGS = ["en", "es", "de", "fr", "pt", "zh"];
 const STR = {
   en:{menu:"menu", send:"send", stop:"stop", addProject:"Add project",
-      recent:"recent", projects:"Projects", searchConv:"Search conversations",
+      recent:"recent", projects:"Projects", newChat:"New chat", chatsHead:"Chats", seeAll:"See all", chatKind:"Chat", incogChat:"Incognito chat", cutQ:"A turn is running", cutB:"Switching now stops it.", incogQ:"Leave incognito chat?", incogB:"This conversation will be discarded.", incogOk:"Discard", searchConv:"Search conversations",
       searchHint:"Search conversations", appearance:"Appearance", language:"Language",
       newVersion:"New version available", seeNotes:"See release notes",
       howUpdate:"How to update",
@@ -7603,7 +7924,7 @@ const STR = {
       up:"up", noSub:"no subfolders here", ask:"Ask pi to do something",
       pickFirst:"Pick a project first",
       unnamed:"unnamed session", noModel:"no model", queued:"queued",
-      linkDown:"no link", linkWait:"Connecting\u2026", linkOffT:"No link", linkOffH:"The bridge does not answer. Tap to retry.", linkRetry:"retry in {s} s", linkSend:"No link to the PC: the message stays in the box", reconnecting:"reconnecting", matching:"matching",
+      linkWait:"Connecting\u2026", linkOffT:"No link", linkOffH:"The bridge does not answer. Tap to retry.", linkRetry:"retry in {s} s", linkSend:"No link to the PC: the message stays in the box", reconnecting:"reconnecting", matching:"matching",
       thirdParty:"Third-party components", nothingWaiting:"nothing waiting",
       sessions:"sessions", noSessions:"No sessions in this folder",
       asking:"pi is asking", cancel:"cancel", yes:"yes", no:"no",
@@ -7659,7 +7980,7 @@ const STR = {
       notifUnsupported:"This browser doesn't support notifications. On iOS, install the app to the home screen first.",
       movement:"Smooth generation",
       genAnim:"Generation animation",
-      voice:"Voice", ttsRead:"Read aloud", ttsKind:"Voice type", ttsFemale:"Female", ttsMale:"Male", ttsSpeed:"Speed", ttsDlT:"Download the voice", ttsDlB:"The Kokoro voice model (~360 MB) and the kokoro-onnx package are downloaded to this PC. The voice is generated on this PC.", download:"Download", ttsFail:"Could not read aloud", ttsInstFail:"Voice install failed", ttsStop:"Stop", ttsOnV:"On", ttsOffV:"Off",
+      voice:"Voice", ttsRead:"Read aloud", ttsKind:"Voice type", ttsFemale:"Female", ttsMale:"Male", ttsSpeed:"Speed", ttsDlT:"Download the voice", ttsDlB:"The Kokoro voice model (~360 MB) and the kokoro-onnx package are downloaded to this PC. The voice is generated on this PC.", download:"Download", ttsFail:"Could not read aloud", ttsInstFail:"Voice install failed", ttsStop:"Stop", ttsReading:"Reading aloud", ttsOnV:"On", ttsOffV:"Off",
       resources:"Resources", skills:"Skills", extensions:"Extensions",
       addSkill:"New skill", editSkill:"Edit skill",
       deleteSkillQ:"Permanently delete skill {name}?",
@@ -7724,7 +8045,7 @@ const STR = {
       tps:"tok/s", tks:"tokens"},
   es:{menu:"men\u00fa", send:"enviar", stop:"parar",
       addProject:"A\u00f1adir proyecto",
-      recent:"recientes", projects:"Proyectos",
+      recent:"recientes", projects:"Proyectos", newChat:"Nuevo chat", chatsHead:"Chats", seeAll:"Ver todos", chatKind:"Chat", incogChat:"Chat inc\u00f3gnito", cutQ:"Hay un turno en marcha", cutB:"Cambiar ahora lo corta.", incogQ:"\u00bfSalir del chat inc\u00f3gnito?", incogB:"Esta conversaci\u00f3n se descartar\u00e1.", incogOk:"Descartar",
       searchConv:"Buscar conversación", searchHint:"Buscar conversaciones",
       appearance:"Apariencia", language:"Idioma",
       newVersion:"Nueva versi\u00f3n disponible", seeNotes:"Ver notas de la versi\u00f3n",
@@ -7762,7 +8083,7 @@ const STR = {
       up:"subir", noSub:"aqu\u00ed no hay subcarpetas", ask:"Pide algo a pi",
       pickFirst:"Elige un proyecto",
       unnamed:"sesi\u00f3n sin nombre", noModel:"sin modelo", queued:"en cola",
-      linkDown:"sin enlace", linkWait:"Conectando\u2026", linkOffT:"Sin enlace", linkOffH:"El puente no responde. Toca para reintentar.", linkRetry:"reintento en {s} s", linkSend:"Sin enlace con el PC: el mensaje sigue en la caja", reconnecting:"reconectando", matching:"que empiezan por",
+      linkWait:"Conectando\u2026", linkOffT:"Sin enlace", linkOffH:"El puente no responde. Toca para reintentar.", linkRetry:"reintento en {s} s", linkSend:"Sin enlace con el PC: el mensaje sigue en la caja", reconnecting:"reconectando", matching:"que empiezan por",
       thirdParty:"Componentes de terceros", nothingWaiting:"nada esperando",
       sessions:"sesiones", noSessions:"No hay sesiones en esta carpeta",
       asking:"pi pregunta", cancel:"cancelar", yes:"s\u00ed", no:"no",
@@ -7821,7 +8142,7 @@ const STR = {
       notifUnsupported:"Este navegador no soporta notificaciones. En iOS, instala antes la app en la pantalla de inicio.",
       movement:"Generación suave",
       genAnim:"Animación de generación",
-      voice:"Voz", ttsRead:"Leer en voz alta", ttsKind:"Tipo de voz", ttsFemale:"Femenina", ttsMale:"Masculina", ttsSpeed:"Velocidad", ttsDlT:"Descargar la voz", ttsDlB:"Se descargarán en este PC el modelo de voz Kokoro (~360 MB) y el paquete kokoro-onnx. La voz se genera en este PC.", download:"Descargar", ttsFail:"No se pudo leer en voz alta", ttsInstFail:"No se pudo instalar la voz", ttsStop:"Parar", ttsOnV:"Activada", ttsOffV:"Desactivada",
+      voice:"Voz", ttsRead:"Leer en voz alta", ttsKind:"Tipo de voz", ttsFemale:"Femenina", ttsMale:"Masculina", ttsSpeed:"Velocidad", ttsDlT:"Descargar la voz", ttsDlB:"Se descargarán en este PC el modelo de voz Kokoro (~360 MB) y el paquete kokoro-onnx. La voz se genera en este PC.", download:"Descargar", ttsFail:"No se pudo leer en voz alta", ttsInstFail:"No se pudo instalar la voz", ttsStop:"Parar", ttsReading:"Leyendo en voz alta", ttsOnV:"Activada", ttsOffV:"Desactivada",
       resources:"Recursos", skills:"Skills", extensions:"Extensiones",
       addSkill:"Nueva skill", editSkill:"Editar skill",
       deleteSkillQ:"¿Eliminar la skill {name} de forma permanente?",
@@ -7884,7 +8205,7 @@ const STR = {
       stTotal:"Total", stCost:"Coste", tps:"tok/s", tks:"tokens"},
   de:{menu:"Men\u00fc", send:"senden", stop:"stopp",
       addProject:"Projekt hinzuf\u00fcgen",
-      recent:"zuletzt verwendet", projects:"Projekte",
+      recent:"zuletzt verwendet", projects:"Projekte", newChat:"Neuer Chat", chatsHead:"Chats", seeAll:"Alle anzeigen", chatKind:"Chat", incogChat:"Inkognito-Chat", cutQ:"Ein Durchlauf l\u00e4uft", cutB:"Ein Wechsel bricht ihn ab.", incogQ:"Inkognito-Chat verlassen?", incogB:"Diese Unterhaltung wird verworfen.", incogOk:"Verwerfen",
       searchConv:"Unterhaltungen suchen", searchHint:"Unterhaltungen suchen",
       appearance:"Erscheinungsbild",
       newVersion:"Neue Version verf\u00fcgbar", seeNotes:"Versionshinweise ansehen",
@@ -7922,7 +8243,7 @@ const STR = {
       up:"hoch", noSub:"hier gibt es keine Unterordner",
       ask:"Frag pi, etwas zu tun", pickFirst:"Zuerst ein Projekt w\u00e4hlen",
       unnamed:"Sitzung ohne Namen", noModel:"kein Modell",
-      queued:"in der Warteschlange", linkDown:"keine Verbindung", linkWait:"Verbinde\u2026", linkOffT:"Keine Verbindung", linkOffH:"Die Br\u00fccke antwortet nicht. Tippen zum Wiederholen.", linkRetry:"neuer Versuch in {s} s", linkSend:"Keine Verbindung zum PC: die Nachricht bleibt im Feld", reconnecting:"verbinde neu",
+      queued:"in der Warteschlange", linkWait:"Verbinde\u2026", linkOffT:"Keine Verbindung", linkOffH:"Die Br\u00fccke antwortet nicht. Tippen zum Wiederholen.", linkRetry:"neuer Versuch in {s} s", linkSend:"Keine Verbindung zum PC: die Nachricht bleibt im Feld", reconnecting:"verbinde neu",
       matching:"die beginnen mit",
       thirdParty:"Drittanbieter-Komponenten", nothingWaiting:"nichts wartet",
       sessions:"Sitzungen", noSessions:"Keine Sitzungen in diesem Ordner",
@@ -7983,7 +8304,7 @@ const STR = {
       notifUnsupported:"Dieser Browser unterst\u00fctzt keine Benachrichtigungen. Auf iOS zuerst die App zum Startbildschirm hinzuf\u00fcgen.",
       movement:"Sanfte Generierung",
       genAnim:"Generierungsanimation",
-      voice:"Stimme", ttsRead:"Vorlesen", ttsKind:"Stimmtyp", ttsFemale:"Weiblich", ttsMale:"M\u00e4nnlich", ttsSpeed:"Geschwindigkeit", ttsDlT:"Stimme herunterladen", ttsDlB:"Das Stimmmodell Kokoro (~360 MB) und das Paket kokoro-onnx werden auf diesen PC geladen. Die Stimme wird auf diesem PC erzeugt.", download:"Herunterladen", ttsFail:"Vorlesen fehlgeschlagen", ttsInstFail:"Stimme konnte nicht installiert werden", ttsStop:"Stoppen", ttsOnV:"An", ttsOffV:"Aus",
+      voice:"Stimme", ttsRead:"Vorlesen", ttsKind:"Stimmtyp", ttsFemale:"Weiblich", ttsMale:"M\u00e4nnlich", ttsSpeed:"Geschwindigkeit", ttsDlT:"Stimme herunterladen", ttsDlB:"Das Stimmmodell Kokoro (~360 MB) und das Paket kokoro-onnx werden auf diesen PC geladen. Die Stimme wird auf diesem PC erzeugt.", download:"Herunterladen", ttsFail:"Vorlesen fehlgeschlagen", ttsInstFail:"Stimme konnte nicht installiert werden", ttsStop:"Stoppen", ttsReading:"Wird vorgelesen", ttsOnV:"An", ttsOffV:"Aus",
       resources:"Ressourcen", skills:"Skills", extensions:"Erweiterungen",
       addSkill:"Neue Skill", editSkill:"Skill bearbeiten",
       deleteSkillQ:"Skill {name} dauerhaft l\u00f6schen?",
@@ -8047,7 +8368,7 @@ const STR = {
       stReason:"Gedankengang", stTotal:"Gesamt", stCost:"Kosten",
       tps:"Tok/s", tks:"Tokens"},
   fr:{menu:"menu", send:"envoyer", stop:"arr\u00eater",
-      addProject:"ajouter un projet", recent:"r\u00e9cents", projects:"Projets",
+      addProject:"ajouter un projet", recent:"r\u00e9cents", projects:"Projets", newChat:"Nouveau chat", chatsHead:"Chats", seeAll:"Tout voir", chatKind:"Chat", incogChat:"Chat incognito", cutQ:"Un tour est en cours", cutB:"Changer maintenant l\u2019interrompt.", incogQ:"Quitter le chat incognito\u00a0?", incogB:"Cette conversation sera supprim\u00e9e.", incogOk:"Supprimer",
       searchConv:"Rechercher une conversation",
       searchHint:"Rechercher des conversations", appearance:"Apparence",
       newVersion:"Nouvelle version disponible", seeNotes:"Voir les notes de version",
@@ -8086,7 +8407,7 @@ const STR = {
       up:"monter", noSub:"aucun sous-dossier ici",
       ask:"Demandez \u00e0 pi de faire quelque chose", pickFirst:"Choisissez d'abord un projet",
       unnamed:"Session sans nom", noModel:"aucun mod\u00e8le",
-      queued:"en file d'attente", linkDown:"sans liaison", linkWait:"Connexion\u2026", linkOffT:"Sans liaison", linkOffH:"Le pont ne r\u00e9pond pas. Touchez pour r\u00e9essayer.", linkRetry:"nouvel essai dans {s} s", linkSend:"Pas de liaison avec le PC : le message reste dans la zone", reconnecting:"reconnexion\u2026",
+      queued:"en file d'attente", linkWait:"Connexion\u2026", linkOffT:"Sans liaison", linkOffH:"Le pont ne r\u00e9pond pas. Touchez pour r\u00e9essayer.", linkRetry:"nouvel essai dans {s} s", linkSend:"Pas de liaison avec le PC : le message reste dans la zone", reconnecting:"reconnexion\u2026",
       matching:"qui commencent par",
       thirdParty:"Composants tiers", nothingWaiting:"rien n'attend",
       sessions:"Sessions", noSessions:"Aucune session dans ce dossier",
@@ -8145,7 +8466,7 @@ const STR = {
       notifUnsupported:"Ce navigateur ne g\u00e8re pas les notifications. Sur iOS, installe d'abord l'app sur l'\u00e9cran d'accueil.",
       movement:"Génération fluide",
       genAnim:"Animation de génération",
-      voice:"Voix", ttsRead:"Lire \u00e0 voix haute", ttsKind:"Type de voix", ttsFemale:"F\u00e9minine", ttsMale:"Masculine", ttsSpeed:"Vitesse", ttsDlT:"T\u00e9l\u00e9charger la voix", ttsDlB:"Le mod\u00e8le vocal Kokoro (~360 Mo) et le paquet kokoro-onnx sont t\u00e9l\u00e9charg\u00e9s sur ce PC. La voix est g\u00e9n\u00e9r\u00e9e sur ce PC.", download:"T\u00e9l\u00e9charger", ttsFail:"Lecture \u00e0 voix haute impossible", ttsInstFail:"Installation de la voix impossible", ttsStop:"Arr\u00eater", ttsOnV:"Activ\u00e9e", ttsOffV:"D\u00e9sactiv\u00e9e",
+      voice:"Voix", ttsRead:"Lire \u00e0 voix haute", ttsKind:"Type de voix", ttsFemale:"F\u00e9minine", ttsMale:"Masculine", ttsSpeed:"Vitesse", ttsDlT:"T\u00e9l\u00e9charger la voix", ttsDlB:"Le mod\u00e8le vocal Kokoro (~360 Mo) et le paquet kokoro-onnx sont t\u00e9l\u00e9charg\u00e9s sur ce PC. La voix est g\u00e9n\u00e9r\u00e9e sur ce PC.", download:"T\u00e9l\u00e9charger", ttsFail:"Lecture \u00e0 voix haute impossible", ttsInstFail:"Installation de la voix impossible", ttsStop:"Arr\u00eater", ttsReading:"Lecture à voix haute", ttsOnV:"Activ\u00e9e", ttsOffV:"D\u00e9sactiv\u00e9e",
       resources:"Ressources", skills:"Skills", extensions:"Extensions",
       addSkill:"Nouvelle skill", editSkill:"Modifier la skill",
       deleteSkillQ:"Supprimer d\u00e9finitivement la skill {name} ?",
@@ -8208,7 +8529,7 @@ const STR = {
       stReason:"Raisonnement", stTotal:"Total", stCost:"Co\u00fbt",
       tps:"t/s", tks:"jetons"},
   pt:{menu:"menu", send:"enviar", stop:"parar",
-      addProject:"adicionar projeto", recent:"recentes", projects:"Projetos",
+      addProject:"adicionar projeto", recent:"recentes", projects:"Projetos", newChat:"Novo chat", chatsHead:"Chats", seeAll:"Ver todos", chatKind:"Chat", incogChat:"Chat inc\u00f3gnito", cutQ:"H\u00e1 um turno em curso", cutB:"Mudar agora interrompe-o.", incogQ:"Sair do chat inc\u00f3gnito?", incogB:"Esta conversa ser\u00e1 descartada.", incogOk:"Descartar",
       searchConv:"Pesquisar conversa", searchHint:"Pesquisar conversas",
       appearance:"apar\u00eancia",
       newVersion:"Nova vers\u00e3o dispon\u00edvel", seeNotes:"Ver notas da vers\u00e3o",
@@ -8247,7 +8568,7 @@ const STR = {
       up:"subir", noSub:"n\u00e3o h\u00e1 subpastas aqui",
       ask:"Pe\u00e7a ao pi para fazer algo", pickFirst:"escolha um projeto primeiro",
       unnamed:"sess\u00e3o sem nome", noModel:"sem modelo",
-      queued:"na fila", linkDown:"sem liga\u00e7\u00e3o", linkWait:"A ligar\u2026", linkOffT:"Sem liga\u00e7\u00e3o", linkOffH:"A ponte n\u00e3o responde. Toque para tentar de novo.", linkRetry:"nova tentativa em {s} s", linkSend:"Sem liga\u00e7\u00e3o ao PC: a mensagem fica na caixa", reconnecting:"a reconectar\u2026",
+      queued:"na fila", linkWait:"A ligar\u2026", linkOffT:"Sem liga\u00e7\u00e3o", linkOffH:"A ponte n\u00e3o responde. Toque para tentar de novo.", linkRetry:"nova tentativa em {s} s", linkSend:"Sem liga\u00e7\u00e3o ao PC: a mensagem fica na caixa", reconnecting:"a reconectar\u2026",
       matching:"que come\u00e7am por",
       thirdParty:"Componentes de terceiros", nothingWaiting:"nada \u00e0 espera",
       sessions:"Sess\u00f5es", noSessions:"Nenhuma sess\u00e3o nesta pasta",
@@ -8306,7 +8627,7 @@ const STR = {
       notifUnsupported:"Este navegador n\u00e3o suporta notifica\u00e7\u00f5es. No iOS, instala primeiro a app no ecr\u00e3 inicial.",
       movement:"Geração suave",
       genAnim:"Animação de geração",
-      voice:"Voz", ttsRead:"Ler em voz alta", ttsKind:"Tipo de voz", ttsFemale:"Feminina", ttsMale:"Masculina", ttsSpeed:"Velocidade", ttsDlT:"Transferir a voz", ttsDlB:"O modelo de voz Kokoro (~360 MB) e o pacote kokoro-onnx s\u00e3o transferidos para este PC. A voz \u00e9 gerada neste PC.", download:"Transferir", ttsFail:"N\u00e3o foi poss\u00edvel ler em voz alta", ttsInstFail:"N\u00e3o foi poss\u00edvel instalar a voz", ttsStop:"Parar", ttsOnV:"Ativada", ttsOffV:"Desativada",
+      voice:"Voz", ttsRead:"Ler em voz alta", ttsKind:"Tipo de voz", ttsFemale:"Feminina", ttsMale:"Masculina", ttsSpeed:"Velocidade", ttsDlT:"Transferir a voz", ttsDlB:"O modelo de voz Kokoro (~360 MB) e o pacote kokoro-onnx s\u00e3o transferidos para este PC. A voz \u00e9 gerada neste PC.", download:"Transferir", ttsFail:"N\u00e3o foi poss\u00edvel ler em voz alta", ttsInstFail:"N\u00e3o foi poss\u00edvel instalar a voz", ttsStop:"Parar", ttsReading:"Lendo em voz alta", ttsOnV:"Ativada", ttsOffV:"Desativada",
       resources:"Recursos", skills:"Skills", extensions:"Extensões",
       addSkill:"Nova skill", editSkill:"Editar skill",
       deleteSkillQ:"Eliminar a skill {name} de forma permanente?",
@@ -8369,7 +8690,7 @@ const STR = {
       stReason:"Racioc\u00ednio", stTotal:"Total", stCost:"Custo",
       tps:"t/s", tks:"tokens"},
   zh:{menu:"菜单", send:"发送", stop:"停止",
-      addProject:"添加项目", recent:"最近使用", projects:"项目",
+      addProject:"添加项目", recent:"最近使用", projects:"项目", newChat:"\u65b0\u804a\u5929", chatsHead:"\u804a\u5929", seeAll:"\u67e5\u770b\u5168\u90e8", chatKind:"\u804a\u5929", incogChat:"\u65e0\u75d5\u804a\u5929", cutQ:"\u6709\u4e00\u8f6e\u6b63\u5728\u8fdb\u884c", cutB:"\u73b0\u5728\u5207\u6362\u4f1a\u4e2d\u65ad\u5b83\u3002", incogQ:"\u79bb\u5f00\u65e0\u75d5\u804a\u5929\uff1f", incogB:"\u6b64\u5bf9\u8bdd\u5c06\u88ab\u4e22\u5f03\u3002", incogOk:"\u4e22\u5f03",
       searchConv:"搜索对话", searchHint:"搜索对话", appearance:"外观",
       newVersion:"有新版本可用", seeNotes:"查看发行说明",
       howUpdate:"如何更新",
@@ -8403,7 +8724,7 @@ const STR = {
       up:"上一级", noSub:"此处没有子文件夹",
       ask:"告诉 pi 要做什么", pickFirst:"先选择一个项目",
       unnamed:"未命名会话", noModel:"无模型",
-      queued:"排队中", linkDown:"无连接", linkWait:"正在连接…", linkOffT:"无连接", linkOffH:"桥接无响应。点按重试。", linkRetry:"{s} 秒后重试", linkSend:"未连接到电脑：消息保留在输入框中", reconnecting:"重新连接中…",
+      queued:"排队中", linkWait:"正在连接…", linkOffT:"无连接", linkOffH:"桥接无响应。点按重试。", linkRetry:"{s} 秒后重试", linkSend:"未连接到电脑：消息保留在输入框中", reconnecting:"重新连接中…",
       matching:"以…开头",
       thirdParty:"第三方组件", nothingWaiting:"无等待项",
       sessions:"会话", noSessions:"此文件夹没有会话",
@@ -8462,7 +8783,7 @@ const STR = {
       notifUnsupported:"此浏览器不支持通知。在 iOS 上，请先将应用添加到主屏幕。",
       movement:"平滑生成",
       genAnim:"生成动画",
-      voice:"语音", ttsRead:"朗读", ttsKind:"语音类型", ttsFemale:"女声", ttsMale:"男声", ttsSpeed:"语速", ttsDlT:"下载语音", ttsDlB:"将在此电脑上下载 Kokoro 语音模型（约 360 MB）和 kokoro-onnx 包。语音在此电脑上生成。", download:"下载", ttsFail:"无法朗读", ttsInstFail:"语音安装失败", ttsStop:"停止", ttsOnV:"开", ttsOffV:"关",
+      voice:"语音", ttsRead:"朗读", ttsKind:"语音类型", ttsFemale:"女声", ttsMale:"男声", ttsSpeed:"语速", ttsDlT:"下载语音", ttsDlB:"将在此电脑上下载 Kokoro 语音模型（约 360 MB）和 kokoro-onnx 包。语音在此电脑上生成。", download:"下载", ttsFail:"无法朗读", ttsInstFail:"语音安装失败", ttsStop:"停止", ttsReading:"正在朗读", ttsOnV:"开", ttsOffV:"关",
       resources:"资源", skills:"技能", extensions:"扩展",
       addSkill:"新建技能", editSkill:"编辑技能",
       deleteSkillQ:"永久删除技能 {name}？",
@@ -8904,7 +9225,6 @@ const NOTES = {
       extension:"extension: {err}",
       exported:"exported to {path}",
       forked:"forked to {date}", bg_done:"task #{id} {label}: finished", bg_failed:"task #{id} {label}: failed (exit {code})", bg_event:"task #{id} {label}: {line}", bg_expired:"task #{id} {label}: watch time over ({n} events)", bg_noisy:"task #{id} {label}: stopped, too many events", bg_killed:"task #{id} {label}: stopped",
-      del_ok:"conversation sent to trash",
       del_in_use:"that session is open right now",
       del_missing:"that session is not there any more",
       del_outside:"that file is not one of pi's sessions",
@@ -8930,7 +9250,6 @@ const NOTES = {
       extension:"extensi\u00f3n: {err}",
       exported:"exportado a {path}",
       forked:"copia creada \u00b7 {date}", bg_done:"tarea #{id} {label}: terminada", bg_failed:"tarea #{id} {label}: fall\u00f3 (c\u00f3digo {code})", bg_event:"tarea #{id} {label}: {line}", bg_expired:"tarea #{id} {label}: vigilancia agotada ({n} eventos)", bg_noisy:"tarea #{id} {label}: parada, demasiados eventos", bg_killed:"tarea #{id} {label}: parada",
-      del_ok:"conversaci\u00f3n enviada a la papelera",
       del_in_use:"esa sesi\u00f3n est\u00e1 abierta ahora mismo",
       del_missing:"esa sesi\u00f3n ya no est\u00e1",
       del_outside:"ese fichero no es una sesi\u00f3n de pi",
@@ -8956,7 +9275,6 @@ const NOTES = {
       extension:"Erweiterung: {err}",
       exported:"exportiert nach {path}",
       forked:"Kopie erstellt · {date}", bg_done:"Aufgabe #{id} {label}: fertig", bg_failed:"Aufgabe #{id} {label}: fehlgeschlagen (Code {code})", bg_event:"Aufgabe #{id} {label}: {line}", bg_expired:"Aufgabe #{id} {label}: Überwachungszeit abgelaufen ({n} Ereignisse)", bg_noisy:"Aufgabe #{id} {label}: gestoppt, zu viele Ereignisse", bg_killed:"Aufgabe #{id} {label}: gestoppt",
-      del_ok:"Unterhaltung in den Papierkorb verschoben",
       del_in_use:"Diese Sitzung ist gerade ge\u00f6ffnet",
       del_missing:"Diese Sitzung existiert nicht mehr",
       del_outside:"Diese Datei ist keine pi-Sitzung",
@@ -8982,7 +9300,6 @@ const NOTES = {
       extension:"extension : {err}",
       exported:"export\u00e9 vers {path}",
       forked:"copie cr\u00e9\u00e9e \u00b7 {date}", bg_done:"t\u00e2che n\u00b0{id} {label} : termin\u00e9e", bg_failed:"t\u00e2che n\u00b0{id} {label} : \u00e9chec (code {code})", bg_event:"tâche n°{id} {label} : {line}", bg_expired:"tâche n°{id} {label} : surveillance écoulée ({n} événements)", bg_noisy:"tâche n°{id} {label} : arrêtée, trop d’événements", bg_killed:"t\u00e2che n\u00b0{id} {label} : arr\u00eat\u00e9e",
-      del_ok:"conversation envoy\u00e9e \u00e0 la corbeille",
       del_in_use:"cette session est ouverte",
       del_missing:"cette session n'existe plus",
       del_outside:"ce fichier n'est pas une session pi",
@@ -9008,7 +9325,6 @@ const NOTES = {
       extension:"extens\u00e3o: {err}",
       exported:"exportado para {path}",
       forked:"c\u00f3pia criada \u00b7 {date}", bg_done:"tarefa #{id} {label}: terminada", bg_failed:"tarefa #{id} {label}: falhou (c\u00f3digo {code})", bg_event:"tarefa #{id} {label}: {line}", bg_expired:"tarefa #{id} {label}: vigilância esgotada ({n} eventos)", bg_noisy:"tarefa #{id} {label}: parada, demasiados eventos", bg_killed:"tarefa #{id} {label}: parada",
-      del_ok:"conversa enviada para o lixo",
       del_in_use:"esta sess\u00e3o est\u00e1 aberta",
       del_missing:"esta sess\u00e3o j\u00e1 n\u00e3o existe",
       del_outside:"este ficheiro n\u00e3o \u00e9 uma sess\u00e3o do pi",
@@ -9034,7 +9350,6 @@ const NOTES = {
       extension:"扩展：{err}",
       exported:"已导出到 {path}",
       forked:"副本已创建 · {date}", bg_done:"\u4efb\u52a1 #{id} {label}\uff1a\u5df2\u5b8c\u6210", bg_failed:"\u4efb\u52a1 #{id} {label}\uff1a\u5931\u8d25\uff08\u4ee3\u7801 {code}\uff09", bg_event:"任务 #{id} {label}：{line}", bg_expired:"任务 #{id} {label}：监视时间已到（{n} 个事件）", bg_noisy:"任务 #{id} {label}：已停止，事件过多", bg_killed:"\u4efb\u52a1 #{id} {label}\uff1a\u5df2\u505c\u6b62",
-      del_ok:"会话已移入回收站",
       del_in_use:"此会话正在打开",
       del_missing:"此会话已不存在",
       del_outside:"此文件不是 pi 会话",
@@ -9503,7 +9818,9 @@ function ttsStop(){
     delete a.dataset.i;
     a.removeAttribute("src");
   });
-  try { navigator.mediaSession.playbackState = "none"; } catch(e){}
+  // fuera de los controles del sistema (bloqueo, notificacion, Auto)
+  try { navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = "none"; } catch(e){}
   ttsPaint();
 }
 /* Todo lo que el agente dijo en su turno, no solo el ultimo trozo: el texto
@@ -9559,12 +9876,16 @@ async function ttsPlay(it){
     if(i + 1 < tts.n) load(i + 1);               // la siguiente, ya cargando
   };
   step(0);
+  // controles del sistema (bloqueo, notificacion, Android Auto), como la
+  // app Android: solo salen porque se lee con <audio>, no con speechSynthesis.
+  // Pausar o parar desde ahi para la lectura (no hay reanudar)
   if("mediaSession" in navigator) try {
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: state.sessionName || "pi", artist: "pi remote"});
-    navigator.mediaSession.setActionHandler("pause", ttsStop);
-    navigator.mediaSession.setActionHandler("stop", ttsStop);
-    navigator.mediaSession.playbackState = "playing";
+    const ms = navigator.mediaSession;
+    ms.metadata = new MediaMetadata({title: T("ttsReading"), artist: "pi remote",
+      artwork: [{src: "/icons/icon-media.png", sizes: "512x512", type: "image/png"}]});
+    ms.setActionHandler("pause", ttsStop);
+    ms.setActionHandler("stop", ttsStop);
+    ms.playbackState = "playing";
   } catch(e){}
 }
 
@@ -13294,7 +13615,7 @@ function filesGuard(){
 }
 function paintChanges(){
   const n = state.changes;
-  $("#changesBtn").hidden = !state.cwd;
+  $("#changesBtn").hidden = !state.cwd || !!state.chat;
   $("#chBadge").textContent = n > 99 ? "99+" : n > 0 ? String(n) : "";
 }
 function menuSheet(){
@@ -13418,8 +13739,8 @@ function tilde(p){
 const rpcErrText = e =>
   String(e || "") === "command not allowed" ? T("needsRestart") : String(e || "");
 
-const projName = p =>
-  (p || "").split("\\").join("/").split("/").filter(Boolean).pop() || "";
+const projName = p => isChatPath(p) ? T("chatKind")
+  : (p || "").split("\\").join("/").split("/").filter(Boolean).pop() || "";
 /* fecha y hora sin segundos: cinco sesiones nacidas en el mismo minuto se
    distinguen por el nombre, no por el segundo */
 const when = ms => new Date(ms).toLocaleString(lang(),

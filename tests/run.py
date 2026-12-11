@@ -45,7 +45,7 @@ ORDER = ["static_check", "theme_check", "label_check", "title_check", "notes_che
          "toolimg_probe", "stats_probe", "tokline_probe", "readout_fit_probe", "servelinks_probe", "pair_probe", "typeface_probe", "tts_probe", "subagent_probe", "preview_probe", "sendfile_probe", "upload_probe", "bg_probe", "bgpanel_probe", "restartkeep_probe", "gitchanges_probe", "files_probe", "pdf_probe", "pdfzoom_probe", "tree_probe", "worktree_probe", "multi_probe", "pwa_probe",
          "gesture_probe", "kb_anchor_probe",
          "store_probe", "restartcurtain_probe", "edgefade_probe",
-         "overstretch_probe", "composerscroll_probe", "update_probe", "hscroll_probe", "activity_probe", "timesep_probe", "piexit_probe", "askexpire_probe", "pkgdetail_probe", "instructions_probe", "aggrabort_probe", "bashrow_probe", "msgmenu_probe", "restartnow_probe", "askuser_probe", "link_probe", "tablestream_probe", "chatsize_probe", "greet_probe", "title_probe"]
+         "overstretch_probe", "composerscroll_probe", "update_probe", "hscroll_probe", "activity_probe", "timesep_probe", "piexit_probe", "askexpire_probe", "pkgdetail_probe", "instructions_probe", "aggrabort_probe", "bashrow_probe", "msgmenu_probe", "restartnow_probe", "askuser_probe", "link_probe", "tablestream_probe", "chatsize_probe", "greet_probe", "title_probe", "chat_probe", "delnote_probe"]
 
 BASE_PORT = 8811      # el puente vivo del usuario va en 8770
 
@@ -72,6 +72,22 @@ def run_one(name, slot):
     return ok, out, time.time() - t0
 
 
+# PI_TEST_RESUME=<fichero>: cada resultado se apunta al acabar; relanzar con
+# el mismo fichero sigue donde se quedo (la suite muere a veces por memoria)
+RESUME = os.environ.get("PI_TEST_RESUME", "")
+
+
+def load_done():
+    done = {}
+    if RESUME and os.path.exists(RESUME):
+        with open(RESUME, encoding="utf-8") as fh:
+            for line in fh:
+                tag, _, name = line.strip().partition(" ")
+                if name:
+                    done[name] = tag == "ok"
+    return done
+
+
 def worker(slot, q, results, lock):
     while True:
         try:
@@ -93,6 +109,9 @@ def worker(slot, q, results, lock):
             if not ok:
                 for line in out.strip().splitlines()[-8:]:
                     print("        " + line, flush=True)
+            if RESUME:
+                with open(RESUME, "a", encoding="utf-8") as fh:
+                    fh.write("%s %s\n" % ("ok" if ok else "FALLA", name))
         results[name] = ok
 
 
@@ -105,10 +124,15 @@ def main():
         return 1
 
     workers = int(os.environ.get("PI_TEST_WORKERS", "3"))
+    results = load_done()
+    if results:
+        print("reanudando: %d ya hechas, faltan %d"
+              % (sum(n in results for n in names),
+                 sum(n not in results for n in names)), flush=True)
     q = queue.Queue()
     for n in names:
-        q.put(n)
-    results = {}
+        if n not in results:
+            q.put(n)
     lock = threading.Lock()
     t0 = time.time()
     threads = [threading.Thread(target=worker, args=(s, q, results, lock))
@@ -119,6 +143,8 @@ def main():
         t.join()
 
     failed = [n for n in names if not results.get(n)]
+    if failed:
+        print("fallan:", ", ".join(failed))
     print("\n%d de %d en %.0fs (%d workers)"
           % (len(names) - len(failed), len(names), time.time() - t0,
              workers))

@@ -19,7 +19,6 @@ keys.discard("del_")
 # funciones (restore_session tiene los suyos y no emite notas del_)
 trash_fn = py[py.index("def trash_session"):py.index("def list_trashed")]
 keys |= {"del_" + w for w in re.findall(r'return "(\w+)"', trash_fn)}
-keys |= {"del_ok"}
 keys.discard("del_")
 # bg_*: el aviso de las tareas en segundo plano lo arma bg_note sin note()
 bg_fn = py[py.index("def bg_note"):py.index("def update_loop")]

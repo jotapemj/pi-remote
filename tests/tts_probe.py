@@ -186,7 +186,12 @@ async def main():
                      "const _p = HTMLMediaElement.prototype.play;"
                      "HTMLMediaElement.prototype.play = function(){"
                      " if(this.src.includes('/api/tts/')) __plays.push(this.src);"
-                     " return _p.call(this); }")
+                     " return _p.call(this); };"
+                     "window.__msh = {}; if('mediaSession' in navigator){"
+                     " const _h = navigator.mediaSession.setActionHandler"
+                     ".bind(navigator.mediaSession);"
+                     " navigator.mediaSession.setActionHandler = (a, f) =>"
+                     " { __msh[a] = f; return _h(a, f); }; }")
             n1 = await js("document.querySelectorAll('.mact.play').length")
             await tap(p, ".mact.play")
             await asyncio.sleep(0.8)
@@ -230,6 +235,43 @@ async def main():
             checks.append(("pulsar a mitad lo para",
                            not stop["on"] and stop["id"] is None
                            and not stop["playing"]))
+
+            # controles del sistema (Media Session), como en Android
+            await js("setLang('es')")
+            await tap(p, ".mact.play")
+            await asyncio.sleep(0.6)
+            ms = await js("""(async () => { const m = navigator.mediaSession.metadata;
+              const a = m && m.artwork[0];
+              const r = a ? await fetch(a.src) : null;
+              const b = r && r.ok ? await r.blob() : null;
+              return {title: m && m.title, artist: m && m.artist,
+                      art: a && [a.src.replace(location.origin, ''), a.sizes, a.type],
+                      artOk: !!b && b.type === 'image/png' && b.size > 1000,
+                      st: navigator.mediaSession.playbackState,
+                      pause: typeof __msh.pause, stop: typeof __msh.stop}; })()""")
+            await js("__msh.pause()")
+            await asyncio.sleep(0.2)
+            off = await js("({id: tts.id, playing: [...tts.A].some(a => !a.paused),"
+                           " meta: navigator.mediaSession.metadata,"
+                           " st: navigator.mediaSession.playbackState})")
+            await tap(p, ".mact.play")
+            await asyncio.sleep(0.6)
+            await js("__msh.stop()")
+            await asyncio.sleep(0.2)
+            off2 = await js("tts.id === null && ![...tts.A].some(a => !a.paused)")
+            print("  media session:", ms, off)
+            checks += [
+                ("sistema: 'Leyendo en voz alta' de 'pi remote'",
+                 ms["title"] == "Leyendo en voz alta" and ms["artist"] == "pi remote"
+                 and ms["st"] == "playing"),
+                ("sistema: el cubo blanco 512 px, servido",
+                 ms["art"] == ["/icons/icon-media.png", "512x512", "image/png"]
+                 and ms["artOk"]),
+                ("pausar desde el sistema para la lectura y quita los controles",
+                 off["id"] is None and not off["playing"] and off["meta"] is None
+                 and off["st"] == "none"),
+                ("parar desde el sistema tambien", off2),
+            ]
 
             # recargar: la instalacion sigue (vive en disco)
             await p.go()

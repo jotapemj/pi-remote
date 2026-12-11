@@ -62,6 +62,12 @@ SESSION_NAME = os.environ.get("PI_SESSION")
 # auto-nombre: directorio del agente (para leer models.json) y tope de espera
 AGENT_DIR = Path(os.environ.get("PI_AGENT_DIR") or (Path.home() / ".pi" / "agent"))
 AUTONAME_TIMEOUT = float(os.environ.get("PI_AUTONAME_TIMEOUT", "8"))
+# chats: conversacion normal, sin proyecto. Una carpeta propia (pi siempre
+# necesita una) y un pi ligero: sin prompt de programador, sin AGENTS ni
+# extensiones, solo las herramientas de busqueda de pi-web-access
+CHAT_DIR = Path(os.environ.get("PI_CHAT_DIR") or (AGENT_DIR / "pi-remote-chats"))
+WEB_EXT = AGENT_DIR / "npm" / "node_modules" / "pi-web-access"
+CHAT_TOOLS = "web_search,fetch_content,get_search_content"
 HOST = os.environ.get("PI_WEB_HOST", "0.0.0.0")
 PORT = int(os.environ.get("PI_WEB_PORT", "8770"))
 # Un puente sin secreto deja ejecutar a cualquiera que alcance el puerto,
@@ -4555,6 +4561,56 @@ def remember(cwd):
     return write_state(cwd, paths[-RECENT_CAP:])
 
 
+def is_chat(cwd):
+    return bool(cwd) and same_path(cwd, CHAT_DIR)
+
+
+CHAT_SYSTEM = """You are a helpful, knowledgeable assistant in an ordinary chat.
+This is not a coding session: there is no project, and you have no access to
+the user's files or shell.
+
+Current date: {date}.
+
+- Reply in the user's language.
+- Be clear and direct. Use markdown only when it helps (lists, tables, code).
+- If you are not sure, say so. Give estimates as estimates, never as facts.
+- Never use the em dash (—). Do not swap it for an en dash (–) or a
+  spaced hyphen either: use a comma, colon, parentheses or a new sentence.
+"""
+
+CHAT_SEARCH = """Web tools: web_search, fetch_content, get_search_content.
+- Search only when the answer depends on current or specific facts.
+- One web_search call with 2-3 short queries. Junk results (off-topic, spam):
+  retry ONCE with provider "exa". Never scrape search engines by hand with
+  fetch_content (DuckDuckGo, Bing, Google: they all CAPTCHA).
+- Know the official site? Go straight there with fetch_content.
+- Always end the turn with an answer, even if partial. Cite sources as
+  markdown links.
+"""
+
+
+def chat_args(incognito):
+    """Argumentos de pi para un chat. El prompt va por FICHERO: pi es un
+    .cmd y un texto multilinea en la linea de ordenes no sobrevive a cmd.
+    --append-system-prompt sustituye al APPEND_SYSTEM.md global (reglas de
+    programador y PowerShell), no se suma."""
+    meta = CHAT_DIR / ".prompt"
+    meta.mkdir(parents=True, exist_ok=True)
+    web = (WEB_EXT / "package.json").is_file()
+    sysf, appf = meta / "system.md", meta / "append.md"
+    sysf.write_text(CHAT_SYSTEM.format(
+        date=time.strftime("%A %d %B %Y")), encoding="utf-8")
+    appf.write_text(CHAT_SEARCH if web else
+                    "You have no tools in this chat.\n", encoding="utf-8")
+    args = ["--no-extensions", "--no-skills", "--no-prompt-templates",
+            "--no-mcp", "--no-context-files",
+            "--system-prompt", str(sysf), "--append-system-prompt", str(appf)]
+    args += ["-e", str(WEB_EXT), "--tools", CHAT_TOOLS] if web else ["--no-tools"]
+    if incognito:
+        args.append("--no-session")   # no se guarda nada en disco
+    return args
+
+
 def forget(cwd, current):
     """Drop one folder from the list. The open project stays open."""
     paths = [c["path"] for c in read_recent()
@@ -4606,6 +4662,9 @@ class Bridge:
             "loading": False,
             # para que el cliente pinte ~ en vez de la carpeta del usuario
             "home": str(Path.home()),
+            # chats: la carpeta (el cliente la reconoce en recientes y
+            # busqueda), si lo abierto es un chat y si es incognito
+            "chatDir": str(CHAT_DIR), "chat": False, "incognito": False,
             # settings y confianza del proyecto abierto: procedencia del
             # readout (Global/Proyecto) y pagina de ajustes por proyecto
             "projSettings": {}, "projTrusted": False,
@@ -4683,11 +4742,17 @@ class Bridge:
 
     # ---- the agent, per project
 
-    def open_project(self, cwd, session=None):
+    def open_project(self, cwd, session=None, incognito=False):
         """Point the bridge at a folder: stop the old pi, start one there.
 
         With `session`, load that session file instead of starting a new one.
+        The chats folder starts a light pi (`chat_args`); `incognito` = a chat
+        that is never saved.
         """
+        chat = is_chat(cwd)
+        if chat:
+            CHAT_DIR.mkdir(parents=True, exist_ok=True)
+        incognito = bool(incognito and chat and not session)
         cwd = str(Path(cwd).resolve())
         if not Path(cwd).is_dir():
             self.note("error", "not_folder", f"not a folder: {cwd}",
@@ -4698,6 +4763,7 @@ class Bridge:
         # un dialogo esperando respuesta, reiniciar mata al pi que espera:
         # la tarjeta se va, pero nadie puede ya contestarla.
         if (self.proc and same_path(cwd, self.cwd)
+                and incognito == bool(self.state.get("incognito"))
                 and (not session
                      or same_path(session, self.state.get("sessionFile")))):
             self.emit(self.snapshot())
@@ -4719,15 +4785,18 @@ class Bridge:
         args = [PI_CMD, "--mode", "rpc"]
         if session:
             pass                      # switch_session below picks the file
-        elif RESUME == "continue":
+        elif RESUME == "continue" and not chat:
             args.append("-c")
-        elif SESSION_NAME:
+        elif SESSION_NAME and not chat:
             args += ["--name", SESSION_NAME]
-        # una -e que no existe tumba pi al arrancar: solo si el fichero esta
-        ask = read_ask_user() and ASK_EXT.is_file()
+        if chat:                        # pi ligero: nada de proyecto
+            args += chat_args(incognito)
+        # una -e que no existe tumba pi al arrancar: solo si el fichero esta.
+        # En un chat, ninguna de las extensiones del puente
+        ask = not chat and read_ask_user() and ASK_EXT.is_file()
         if ask:
             args += ["-e", str(ASK_EXT)]
-        bgx = read_bg_tasks() and BG_EXT.is_file()
+        bgx = not chat and read_bg_tasks() and BG_EXT.is_file()
         if bgx:
             args += ["-e", str(BG_EXT)]
         bgw = bgx and read_bg_watch()
@@ -4738,7 +4807,7 @@ class Bridge:
         if bgx and BG_LAUNCH.is_file():  # supervisor: tareas sin huerfanos
             env["PI_BG_PYTHON"] = sys.executable
             env["PI_BG_LAUNCHER"] = str(BG_LAUNCH)
-        sfx = read_send_file() and SEND_EXT.is_file()
+        sfx = not chat and read_send_file() and SEND_EXT.is_file()
         if sfx:                         # pasar ficheros al chat
             args += ["-e", str(SEND_EXT)]
         try:
@@ -4758,7 +4827,9 @@ class Bridge:
         self.held = []
         self.state.update(alive=True, running=False, tool=None, cwd=cwd, sub=None,
                           context=None, sessionName=None, waiting=False,
-                          recent=remember(cwd), loading=True,
+                          # un chat no es un proyecto: fuera de la lista
+                          recent=read_recent() if chat else remember(cwd),
+                          chat=chat, incognito=incognito, loading=True,
                           askUserLive=ask, changes=None, bgTasksLive=bgx,
                           sendFileLive=sfx, bgWatchLive=bgw,
                           bg=bg_list(cwd, None))
@@ -5529,11 +5600,9 @@ class Bridge:
                 # salimos a una nueva y, ya fuera, la movemos a _trash.
                 if self.trash_after_new:
                     why = trash_session(self.trash_after_new, None)
-                    if why:
+                    if why:                  # el exito no se anuncia
                         self.note("error", "del_" + why,
                                   f"could not remove the session: {why}")
-                    else:
-                        self.note("info", "del_ok", "session moved to _trash")
                     self.emit({"type": "rpc", "command": "delete_session",
                                "data": {"error": why,
                                         "path": self.trash_after_new}})
@@ -6038,8 +6107,10 @@ class Bridge:
             # autonombre: primer prompt de una sesion sin nombre, al modelo
             # local. Un solo intento; si falla, la mascara lo pinta. En un
             # hilo: el urlopen bloquearia el loop de asyncio hasta 8 s.
+            # incognito no se autonombra: el titulo es fijo y nada se guarda
             if (msg.get("autoname") and text and not self.autoname_done
-                    and not self.state.get("sessionName")):
+                    and not self.state.get("sessionName")
+                    and not self.state.get("incognito")):
                 self.autoname_done = True
                 threading.Thread(target=self._autoname_then_send,
                                  args=(text, msg.get("lang"), cmd),
@@ -6067,7 +6138,8 @@ class Bridge:
             return
 
         if t == "open_project":
-            self.open_project(msg.get("path", ""), msg.get("session"))
+            self.open_project(msg.get("path", ""), msg.get("session"),
+                              incognito=bool(msg.get("incognito")))
             return
 
         if t == "delete_session":
@@ -6086,11 +6158,9 @@ class Bridge:
                 self.send_pi({"type": "new_session"})
                 return
             why = trash_session(path, active)
-            if why:
+            if why:                          # el exito no se anuncia
                 self.note("error", "del_" + why,
                           f"could not remove the session: {why}")
-            else:
-                self.note("info", "del_ok", "session moved to _trash")
             self.emit({"type": "rpc", "command": "delete_session",
                        "data": {"error": why, "path": path}})
             return
@@ -7129,14 +7199,20 @@ async def sessions(path: str = Query(""), token: str = Query("")):
 
 
 @app.get("/api/search")
-async def search(q: str = Query(""), token: str = Query("")):
-    """Conversations across the known projects. Empty q = the newest ones."""
+async def search(q: str = Query(""), token: str = Query(""),
+                 scope: str = Query("")):
+    """Conversations across the known projects and the chats. Empty q = the
+    newest ones. scope=chats: only the chats (the rail's "see all")."""
     if not good_token(token):
         return JSONResponse({"error": "bad token"}, status_code=403)
-    cwds = [c["path"] for c in read_recent()]
-    if bridge.cwd and bridge.cwd not in cwds:
+    cwds = [] if scope == "chats" else [c["path"] for c in read_recent()]
+    if (scope != "chats" and bridge.cwd and bridge.cwd not in cwds
+            and not is_chat(bridge.cwd)):
         cwds.append(bridge.cwd)
-    return {"q": q, "results": search_sessions(cwds, q)}
+    if CHAT_DIR.is_dir():
+        cwds.append(str(CHAT_DIR))
+    return {"q": q, "results": search_sessions(
+        cwds, q, cap=500 if scope == "chats" else 30)}
 
 
 @app.get("/api/img")
@@ -7310,6 +7386,8 @@ async def trash(token: str = Query("")):
     cwds = [c["path"] for c in read_recent()]
     if bridge.cwd and bridge.cwd not in cwds:
         cwds.append(bridge.cwd)
+    if CHAT_DIR.is_dir() and not any(same_path(c, CHAT_DIR) for c in cwds):
+        cwds.append(str(CHAT_DIR))      # los chats borrados tambien
     return {"results": list_trashed(cwds)}
 
 

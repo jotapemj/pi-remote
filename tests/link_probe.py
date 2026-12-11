@@ -3,7 +3,7 @@ el socket muere; al volver no debe verse nada si reconecta rapido:
 
 - reconectar a la misma conversacion no repinta: los nodos del chat son los
   mismos objetos DOM (marcados antes del corte), el titulo no cambia y la
-  linea "sin enlace" bajo el titulo no llega a salir (corte < 1,5 s);
+  nube de "sin enlace" no llega a salir (corte < 1,5 s);
 - al volver a primer plano se pregunta (ping): con pong no se toca nada; sin
   pong a tiempo se rehace el socket ya, tambien sin repintar;
 - el snapshot se funde: lo cambiado se corrige, lo nuevo se anade al final,
@@ -11,13 +11,18 @@ el socket muere; al volver no debe verse nada si reconecta rapido:
 - arrancando sin snapshot nunca dice "sin proyecto": mientras conecta, el
   titulo respira sin tope (ninguna tarjeta); solo si el socket cayo y van
   8 s, "Sin enlace" con reintento;
-- con el puente caido la linea bajo el titulo dice "sin enlace" con los
-  segundos (ambar), el chat se atenua, y al volver vuelve el proyecto;
-  enviar sin enlace no pierde el texto.
+- con el puente caido sale una nube tachada roja antes del engranaje (la
+  linea bajo el titulo sigue con el proyecto), el chat se atenua, y al
+  volver la nube se va; enviar sin enlace no pierde el texto.
 """
 import asyncio
 import json
 import os
+
+
+def hexrgb(h):
+    h = h.lstrip("#")
+    return "rgb(%d, %d, %d)" % tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 from harness import Bridge, FakeProject, Page, report
 
@@ -42,7 +47,11 @@ CARD = """(() => {
               const el = $('#nostate'); if(el) el.remove();
               return r; })()"""
 
-LINK = """(() => ({pill: $('#sub').classList.contains('linkoff'),
+LINK = """(() => ({pill: !$('#linkCloud').hidden && !!$('#linkCloud svg'),
+  cloudColor: getComputedStyle($('#linkCloud')).color,
+  coral: getComputedStyle(document.documentElement).getPropertyValue('--coral').trim(),
+  label: $('#linkCloud').getAttribute('aria-label'),
+  beforeGear: $('#linkCloud').nextElementSibling === $('#menuBtn'),
   offline: document.body.classList.contains('offline'),
   text: $('#sub').textContent, color: getComputedStyle($('#sub')).color}))()"""
 
@@ -89,7 +98,7 @@ async def main():
             n = await p.js(MARK)
             before = await p.js(MARKED)
             await p.js("""(() => { window.__seen = false;
-              window.__probe = setInterval(() => { if($('#sub').classList.contains('linkoff')
+              window.__probe = setInterval(() => { if(!$('#linkCloud').hidden
                 || document.body.classList.contains('offline')) __seen = true; }, 50);
               ws.__tag = 'viejo'; ws.close(); })()""")
             back = await wait_for(p, "ws.readyState === 1 && !ws.__tag && linkDownAt === 0")
@@ -200,7 +209,7 @@ async def main():
             # --- puente caido con el chat pintado
             br.proc.terminate()
             br.proc.wait(10)
-            shown = await wait_for(p, "$('#sub').classList.contains('linkoff')", 6)
+            shown = await wait_for(p, "linkShown && !$('#linkCloud').hidden", 6)
             await asyncio.sleep(1.2)
             lk = await p.js(LINK)
             if SHOT:
@@ -208,18 +217,21 @@ async def main():
             kept = await p.js("box.value = 'no te pierdas'; submit(); box.value")
             print("   caido:", lk, "caja:", kept)
             checks += [
-                ("puente caido: la linea bajo el titulo dice sin enlace", shown and lk["pill"]),
-                ("con los segundos sin enlace", "sin enlace" in lk["text"].lower()
-                 and lk["text"].rstrip().endswith("s")),
+                ("puente caido: nube tachada antes del engranaje, 'Sin enlace'",
+                 shown and lk["pill"] and lk["beforeGear"] and lk["label"] == "Sin enlace"),
+                ("la nube en --coral; la linea sigue con el proyecto",
+                 lk["cloudColor"] == hexrgb(lk["coral"])
+                 and lk["text"].startswith("pi-probe-project")),
                 ("y el chat atenuado", lk["offline"]),
                 ("enviar sin enlace no pierde el texto", kept == "no te pierdas"),
             ]
             # al volver el enlace, la linea vuelve al nombre del proyecto
-            back = await p.js("""(() => { linkUp();
-              return {cls: $('#sub').classList.contains('linkoff'), text: $('#sub').textContent,
-                      off: document.body.classList.contains('offline')}; })()""")
+            await p.js("linkUp()")
+            await asyncio.sleep(0.35)          # salida de la nube: 200 ms
+            back = await p.js("""({cls: !$('#linkCloud').hidden, text: $('#sub').textContent,
+                      off: document.body.classList.contains('offline')})""")
             print("   vuelta:", back)
-            checks.append(("al volver, la linea es otra vez el proyecto",
+            checks.append(("al volver, la nube se va y la linea sigue con el proyecto",
                            not back["cls"] and not back["off"]
                            and back["text"].startswith("pi-probe-project")))
             await p.drain(0.3)

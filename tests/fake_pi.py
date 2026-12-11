@@ -9,6 +9,11 @@ import sys
 import threading
 import time
 
+# chat_probe: con que argumentos arranco el puente a pi
+if os.environ.get("PI_FAKE_ARGV"):
+    with open(os.environ["PI_FAKE_ARGV"], "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(sys.argv[1:]) + "\n")
+
 def out(o):
     sys.stdout.write(json.dumps(o) + "\n")
     sys.stdout.flush()
@@ -705,6 +710,9 @@ LOOSE = [
 
 if os.environ.get("PI_FAKE_LOOSE_ARGS") == "1":
     MESSAGES = MESSAGES + LOOSE
+# --no-session (chat incognito): arranca vacio, como pi de verdad
+if "--no-session" in sys.argv:
+    MESSAGES = []
 
 TOKENS = 9000
 
