@@ -112,7 +112,7 @@ async def mobile(proj):
         print("  punto bajo los dedos: %s -> %s" % (before, after))
         checks += [
             ("durante el pellizco, vista previa con transform",
-             (mid["tf"] or "").startswith("scale(")),
+             "scale(" in (mid["tf"] or "")),
             ("al soltar: zoom ~2x y sin transform",
              1.8 <= s1["z"] <= 2.2 and not s1["tf"]),
             ("la vista se ensancha con el zoom",
@@ -124,6 +124,49 @@ async def mobile(proj):
         s2 = await p.js(STATE)
         checks.append(("tras parar, se repinta nitido a la nueva escala",
                        s2["cw"] >= s2["ww"] * s2["dpr"] * 0.95))
+
+        # pellizco que ademas se desplaza: el punto sigue a los dedos
+        await p.js("pdfZoomTo(1)")
+        await asyncio.sleep(0.5)
+        cx, cy, mx, my = 150, 500, 230, 620
+        before = await p.js(UNDER + "(%d, %d)" % (cx, cy))
+        await touch(p, "touchStart", [(cx - 40, cy), (cx + 40, cy)])
+        for k in range(1, 9):
+            d, ox, oy = 40 + k * 4, cx + (mx - cx) * k / 8, cy + (my - cy) * k / 8
+            await touch(p, "touchMove", [(ox - d, oy), (ox + d, oy)])
+            await asyncio.sleep(0.03)
+        await touch(p, "touchEnd", [])
+        await asyncio.sleep(0.2)
+        moved = await p.js(UNDER + "(%d, %d)" % (mx, my))
+        print("  pellizco que se mueve: %s -> %s" % (before, moved))
+        checks.append(("pellizco y arrastre: el punto queda bajo los dedos",
+                       abs(before[0] - moved[0]) < 6 and abs(before[1] - moved[1]) < 6))
+
+        # doble toque: 1x <-> 2x centrado en el punto tocado
+        await p.js("pdfZoomTo(1)")
+        await asyncio.sleep(0.5)
+        tx, ty_ = 300, 450
+        before = await p.js(UNDER + "(%d, %d)" % (tx, ty_))
+        for _ in range(2):
+            await touch(p, "touchStart", [(tx, ty_)])
+            await touch(p, "touchEnd", [])
+            await asyncio.sleep(0.08)
+        await asyncio.sleep(0.2)
+        z2 = await p.js("pdfZ")
+        after = await p.js(UNDER + "(%d, %d)" % (tx, ty_))
+        for _ in range(2):
+            await touch(p, "touchStart", [(tx, ty_)])
+            await touch(p, "touchEnd", [])
+            await asyncio.sleep(0.08)
+        await asyncio.sleep(0.2)
+        z1 = await p.js("pdfZ")
+        print("  doble toque: %s -> %s (punto %s -> %s)" % (z2, z1, before, after))
+        checks += [
+            ("doble toque: a 2x", z2 == 2),
+            ("centrado en el punto tocado",
+             abs(before[0] - after[0]) < 4 and abs(before[1] - after[1]) < 4),
+            ("otro doble toque: vuelve a 1x", z1 == 1),
+        ]
         if os.environ.get("PI_SHOT"):
             await p.shot(os.environ["PI_SHOT"])
     return checks

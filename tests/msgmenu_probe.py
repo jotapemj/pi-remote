@@ -78,8 +78,8 @@ async def main():
             checks += [
                 ("el menu sale con sus dos opciones",
                  rows == ["Copiar mensaje", "Seleccionar texto"]),
-                ("y junto al puntero", pop and abs(pop[0] - (x + 2)) <= 2
-                 and abs(pop[1] - (y + 2)) <= 2),
+                ("y junto al puntero", pop and abs(pop[0] - (x + 6)) <= 2
+                 and abs(pop[1] - y) <= 2),
             ]
             # el icono: trazado de Symbols (viewBox 960) pintado a 18 px
             icon = await js("""(() => { const b = document.querySelectorAll('.ctxrow')[1];

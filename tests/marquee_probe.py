@@ -1,4 +1,9 @@
-"""El texto que no cabe se desplaza; el que cabe, no. Sin prompts."""
+"""El texto que no cabe se desplaza; el que cabe, no. Sin prompts.
+
+v0.137.0 (como la app Android): cada borde se funde solo mientras esconde
+texto (el izquierdo segun lo desplazado, 0 a 1 en 12 px; el derecho segun
+lo que queda oculto), y la cabecera de un proyecto plegado tambien desliza.
+"""
 import asyncio
 import json
 import time
@@ -44,7 +49,7 @@ RUN = """(() => {
   if(!el) return null;
   const inner = el.firstElementChild;
   return [el.classList.contains('run'),
-          getComputedStyle(inner).animationIterationCount,
+          getComputedStyle(el).animationIterationCount,
           getComputedStyle(inner).textOverflow,
           el.__mqOver === true];
 })()"""
@@ -78,6 +83,19 @@ async def main():
             await asyncio.sleep(1.0)
 
             plegado = await js(ROW % 0)
+            # la mascara a mano en tres momentos del pase (--mq-t fijado)
+            fade = await js("""(() => {
+              const el = document.querySelectorAll('.pgroup')[0].querySelector('.proj .txt > .mq');
+              el.style.animation = 'none';
+              const at = t => { el.style.setProperty('--mq-t', t);
+                const m = getComputedStyle(el).maskImage.match(/rgba?\([^)]*\)/g) || [];
+                const a = c => { const v = c.replace(/rgba?\(|\)/g, '').split(/[ ,\/]+/).filter(Boolean);
+                                 return v.length > 3 ? +(+v[3]).toFixed(2) : 1; };
+                return [a(m[0] || ''), a(m[m.length - 1] || '')]; };
+              const r = {start: at(0), mid: at(0.5), end: at(1)};
+              el.style.removeProperty('--mq-t'); el.style.animation = '';
+              return r; })()""")
+            print("  alfa de los bordes (izq, der):", fade)
             await js('toggleProj("C:\\\\proyectos\\\\largo")')
             await asyncio.sleep(0.7)
             largo = await js(ROW % 0)
@@ -116,7 +134,13 @@ async def main():
             print("  y para    : %s" % de_nuevo)
 
             checks = [
-                ("quieto mientras esta plegado", plegado[0] is False),
+                ("la cabecera plegada tambien desliza", plegado[0] is True),
+                ("al empezar, sin degradado a la izquierda",
+                 fade["start"][0] == 1 and fade["start"][1] == 0),
+                ("a mitad, los dos bordes fundidos",
+                 fade["mid"][0] == 0 and fade["mid"][1] == 0),
+                ("al final, sin degradado a la derecha",
+                 fade["end"][0] == 0 and fade["end"][1] == 1),
                 ("se desplaza al desplegarlo", largo[0] is True),
                 ("el otro sigue quieto", corto[0] is False),
                 ("con recorrido negativo",

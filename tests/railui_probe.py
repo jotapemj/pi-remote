@@ -217,8 +217,24 @@ async def ui():
               const r=document.querySelector('.ctxpop').getBoundingClientRect();
               return {x:r.left, y:r.top};})()""")
             await js("closeCtxPop()")
-            checks.append(("el menu aparece junto al puntero",
-                           abs(pos["x"] - 402) < 2 and abs(pos["y"] - 302) < 2))
+            # en el dedo, 6 px a su derecha; sin sitio, a la izquierda y
+            # arriba, creciendo desde esa esquina (como la app Android)
+            flip = await js("""(()=>{
+              ctxAt={x:innerWidth-20,y:innerHeight-10};
+              ctxPopup(document.body,[{label:'x',run:()=>{}}]);
+              ctxAt=null;
+              const p=[...document.querySelectorAll('.ctxpop')].pop(), r=p.getBoundingClientRect();
+              return {right:innerWidth-20-r.right, bottom:innerHeight-10-r.bottom,
+                      origin:p.style.transformOrigin};})()""")
+            await js("closeCtxPop()")
+            print("  menu en el dedo:", pos, " en la esquina:", flip)
+            checks += [
+                ("el menu aparece en el dedo, 6 px a su derecha",
+                 abs(pos["x"] - 406) < 2 and abs(pos["y"] - 300) < 2),
+                ("sin sitio, a la izquierda y arriba del dedo",
+                 abs(flip["right"] - 6) < 2 and abs(flip["bottom"]) < 2),
+                ("y crece desde esa esquina", flip["origin"] == "right bottom"),
+            ]
 
             # ---- modelos: el borrar vive junto al lapiz y confirma (en Models) ----
             await js("onRpc({command:'get_available_models', data:{models:["

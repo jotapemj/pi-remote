@@ -52,8 +52,8 @@ async def main():
             print("   14:", a, "\n   20:", b)
             near = lambda x, y: abs(x - y) < 0.3
             checks += [
-                ("a 14 px, lo de siempre (tabla 12.5, codigo 13, h4 15)",
-                 near(a["table"], 12.6) and near(a["code"], 13) and near(a["h4"], 15)
+                ("a 14 px, lo de siempre (tabla 13, codigo 13, h4 15)",
+                 near(a["table"], 13.0) and near(a["code"], 13) and near(a["h4"], 15)
                  and near(a["pre"], 12.6)),
                 ("a 20 px la tabla crece en proporcion", near(b["table"] / b["p"], a["table"] / a["p"])),
                 ("y el codigo, el bloque y el titulo tambien",
