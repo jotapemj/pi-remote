@@ -590,7 +590,7 @@ def list_sessions(cwd, limit=20):
 
 
 TAIL_WIN = 1_000_000   # el rename suele ir al final; una ventana de sobra
-HEAD_WIN = 65_536
+HEAD_LINES = 40      # cabecera: nombre de creacion o primer mensaje
 
 
 def quick_label(path):
@@ -632,10 +632,13 @@ def quick_label(path):
             return session_label(Path(path))
     except OSError:
         pass
+    # linea a linea, sin tope de bytes: pi graba a veces el prompt de sistema
+    # entero (decenas de KB) antes del primer mensaje y una ventana de 64 KB
+    # lo cortaba, dejando el nombre del fichero
     try:
-        with open(path, "rb") as fh:
-            head = fh.read(HEAD_WIN).decode("utf-8", "replace")
-        for line in head.splitlines()[:40]:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            lines = [ln for _, ln in zip(range(HEAD_LINES), fh)]
+        for line in lines:
             if not line.strip():
                 continue
             try:
