@@ -4265,16 +4265,46 @@ def model_endpoint(provider):
     return p.get("baseUrl"), p.get("apiKey")
 
 
+# el modelo pensando en voz alta en vez de dar el titulo (caso real:
+# 'The first user message is "Hola..." which appears t'). Solo al PRINCIPIO:
+# en medio son titulos validos ('Fix the user login bug')
+_TITLE_META = re.compile(
+    r"^(?:(?:so|okay|ok|well|hmm)[,\s]+)?"
+    r"(?:the (?:first )?(?:user(?:'s)?|message)|first (?:user )?message"
+    r"|user (?:wants|is|asks|said)|this (?:is|conversation)"
+    r"|(?:a|the) (?:short )?title|i (?:need|should|will|think|'ll)|let me|we need)\b",
+    re.I)
+# comillas que envuelven el titulo entero, rectas o tipograficas (pareja)
+_TITLE_QUOTES = {'"': '"', "'": "'", "“": "”", "‘": "’",
+                 "«": "»", "”": "”", "「": "」"}
+
+
 def clean_title(raw):
-    """Un modelo pequeno mete comillas, un 'Title:' o varias lineas. Nos
-    quedamos con la primera linea limpia, con tope de largo."""
-    t = (raw or "").strip()
+    """Un modelo pequeno mete comillas, un 'Title:', un '#', negrita,
+    <think> o varias lineas. Nos quedamos con la primera linea limpia, con
+    tope de largo; si es razonamiento sobre la tarea, None."""
+    t = re.sub(r"<think>.*?(?:</think>|$)", "", raw or "", flags=re.S | re.I).strip()
     if not t:
         return None
     t = t.splitlines()[0]
-    t = re.sub(r'^["\'\s]*(?:title\s*[:\-]\s*)?', "", t, flags=re.I)
-    t = t.strip().strip('"').strip("'").rstrip(".").strip()
+    t = re.sub(r"^[#*>\-\s]*", "", t)
+    t = re.sub(r"^(?:title\s*[:\-]\s*)?", "", t, flags=re.I)
+    t = t.strip().strip("*").strip()
+    # comillas solo si envuelven todo: 'Saludo con "x"' conserva las suyas
+    while len(t) > 1 and _TITLE_QUOTES.get(t[0]) == t[-1]:
+        t = t[1:-1].strip()
+    t = t.rstrip(".").strip()
+    if not t or _TITLE_META.search(t):
+        return None
     return t[:60] or None
+
+
+def title_from_choice(c):
+    """El titulo de una respuesta del endpoint. Cortada por tokens
+    (finish_reason length) es razonamiento a medias, nunca un titulo."""
+    if (c or {}).get("finish_reason") == "length":
+        return None
+    return clean_title(((c or {}).get("message") or {}).get("content"))
 
 
 LANG_NAMES = {"en": "English", "es": "Spanish", "de": "German",
@@ -4298,7 +4328,8 @@ def autoname_title(text, lang, provider, model_id):
         "chat_template_kwargs": {"enable_thinking": False},
         "messages": [{"role": "user", "content":
                       "Reply with a short title (at most six words) in %s for "
-                      "this conversation. First user message:\n%s"
+                      "this conversation. Output only the title: no quotes, "
+                      "no explanation. First user message:\n%s"
                       % (LANG_NAMES.get(lang, "English"), text[:300])}]},
     ).encode("utf-8")
     headers = {"Content-Type": "application/json"}
@@ -4310,10 +4341,19 @@ def autoname_title(text, lang, provider, model_id):
                                        data=payload, headers=headers),
                 timeout=AUTONAME_TIMEOUT) as r:
             d = json.loads(r.read().decode("utf-8", "replace"))
-        raw = d["choices"][0]["message"]["content"]
-    except (OSError, ValueError, KeyError, IndexError):
+        c = d["choices"][0]
+    except (OSError, ValueError, KeyError, IndexError) as e:
+        print("autoname: no answer (%s)" % e, file=sys.stderr)
         return None
-    return clean_title(raw)
+    t = title_from_choice(c)
+    if t is None:
+        # descartado: queda en el log tal cual llego, para ver por que
+        msg = (c or {}).get("message") or {}
+        print("autoname: discarded (finish=%s, reasoning=%d chars): %r"
+              % ((c or {}).get("finish_reason"),
+                 len(msg.get("reasoning_content") or ""),
+                 (msg.get("content") or "")[:400]), file=sys.stderr)
+    return t
 
 
 def stop_summary_text(ctx, user_text, lang, provider, model_id):

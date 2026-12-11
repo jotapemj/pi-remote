@@ -56,6 +56,7 @@ export interface Job {
 	label: string;
 	command: string;
 	cwd: string;
+	session?: string;            // id of the pi session that started it: its result is for that one
 	pid: number;
 	started: number;
 	ended?: number;
@@ -230,7 +231,7 @@ export function newLines(j: Job): string[] {
 }
 
 export function startJob(command: string, cwd: string, label?: string,
-                         watchSec?: number): Job {
+                         watchSec?: number, session?: string): Job {
 	fs.mkdirSync(jobsDir(), { recursive: true });
 	const id = allJobs().reduce((m, j) => Math.max(m, j.id), 0) + 1;
 	const slash = (f: string) => f.replace(/\\/g, "/");
@@ -258,6 +259,7 @@ export function startJob(command: string, cwd: string, label?: string,
 		label: (label || command).slice(0, 80),
 		command,
 		cwd,
+		session: session || undefined,
 		pid: child.pid ?? 0,
 		started: Date.now(),
 		status: "running",
@@ -328,12 +330,18 @@ const text = (t: string, details: object = {}) => ({
 export default function background(pi: ExtensionAPI) {
 	const allowed = new Set<string>();     // commands allowed for this session
 	let cwd = process.cwd();
+	let session = "";                      // this pi's session id ("" when pi gives none)
 	let timer: ReturnType<typeof setInterval> | null = null;
 	let wakes = 0;
 	let ui: { notify: (m: string, t?: "info" | "warning" | "error") => void } | null = null;
 
 	// each call looks at the folder it was made in; `cwd` is the session's
 	const mine = (dir = cwd) => allJobs().filter((j) => sameDir(j.cwd, dir));
+	const sidOf = (ctx: any): string => {
+		try { return String(ctx?.sessionManager?.getSessionId?.() || ""); } catch { return ""; }
+	};
+	// another session of the same project started it: its result is not ours
+	const foreign = (j: Job) => session !== "" && j.session !== session;
 	const find = (id: number, dir: string) => {
 		const j = readJob(id);
 		return j && sameDir(j.cwd, dir) ? refresh(j) : null;
@@ -347,7 +355,9 @@ export default function background(pi: ExtensionAPI) {
 		const body =
 			`Background task ${describe(j)}.` +
 			(last.length ? `\nLast lines of its output:\n${last.join("\n")}` : "\nIt printed nothing.");
-		deliver(body, { id: j.id, status: j.status, code: j.code, label: j.label });
+		// stopped from outside (another program killed it): told, but nobody waits
+		// for it, so it doesn't wake the agent
+		deliver(body, { id: j.id, status: j.status, code: j.code, label: j.label }, j.status !== "killed");
 	}
 
 	const clip = (ls: string[]) =>
@@ -395,14 +405,14 @@ export default function background(pi: ExtensionAPI) {
 		);
 	}
 
-	function deliver(body: string, details: object) {
+	function deliver(body: string, details: object, wakeable = true) {
 		// a chain of wake-ups with nobody reading: report it, do not wake again
 		const max = wakeMax();
-		const wake = max === 0 || wakes < max;
+		const wake = wakeable && (max === 0 || wakes < max);
 		if (wake) wakes++;
 		// the limit is hit now: say so on screen (pi remote shows it as a note);
 		// the result itself waits for the user's next message
-		else if (wakes === max) {
+		else if (wakeable && wakes === max) {
 			wakes++;
 			try { ui?.notify(WAKE_LIMIT, "warning"); } catch {}
 		}
@@ -424,12 +434,13 @@ export default function background(pi: ExtensionAPI) {
 			if (Date.now() - (j.ended || 0) > 3600e3) {
 				j.notified = true;
 				writeJob(j);
-			} else announce(j);
+			} else if (!foreign(j)) announce(j);   // another session's: left for it
 		}
 	}
 
 	pi.on("session_start", async (_e, ctx) => {
 		cwd = ctx.cwd;
+		session = sidOf(ctx);
 		ui = ctx.ui;
 		sweepOld();
 		if (!timer) timer = setInterval(poll, POLL_MS);
@@ -489,14 +500,14 @@ export default function background(pi: ExtensionAPI) {
 			}
 			if (tool === "bg_watch") {
 				const sec = Math.max(10, Math.min(WATCH_MAX, Number(params.timeout) || WATCH_DEF));
-				const j = startJob(command, ctx.cwd, params.label as string | undefined, sec);
+				const j = startJob(command, ctx.cwd, params.label as string | undefined, sec, sidOf(ctx) || session);
 				return text(
 					`Watching #${j.id} (${j.label}) for up to ${sec} s. End your turn now: each ` +
 					`new line it prints reaches you as a message. bg_kill ${j.id} stops it.`,
 					{ id: j.id, watch: true },
 				);
 			}
-			const j = startJob(command, ctx.cwd, params.label as string | undefined);
+			const j = startJob(command, ctx.cwd, params.label as string | undefined, undefined, sidOf(ctx) || session);
 			return text(
 				`Started background task #${j.id} (${j.label}). End your turn now: you will ` +
 				`get a message with the result when it ends. Do not call bg_wait for it. ` +

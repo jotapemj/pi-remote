@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 # las de navegador van solas dentro de su worker: cada una levanta su Chrome
-ORDER = ["static_check", "theme_check", "label_check", "notes_check",
+ORDER = ["static_check", "theme_check", "label_check", "title_check", "notes_check",
          "trash_test",
          "history_probe", "looseargs_probe", "projects_probe", "sec_probe",
          "browser_probe",

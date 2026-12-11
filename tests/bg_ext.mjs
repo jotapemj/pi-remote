@@ -38,8 +38,9 @@ const pi = {
 mod.default(pi);
 
 let answer = "Allow once", asked = [], notes = [];
+const sm = (id) => ({ getSessionId: () => id });
 const ctx = (over = {}) => ({
-  cwd: proj, hasUI: true, mode: "rpc",
+  cwd: proj, hasUI: true, mode: "rpc", sessionManager: sm("A"),
   ui: { select: async (title, opts) => { asked.push({ title, opts }); return answer; },
         notify: (m) => notes.push(m) },
   ...over,
@@ -197,6 +198,41 @@ for (let k = 0; k < 30 && !sent2.some((x) => x.m.details.id === rs.details.id); 
 ok("un pi nuevo retoma la tarea y avisa al terminar",
    sent2.some((x) => x.m.details.id === rs.details.id && x.m.content.includes("tras reinicio")), sent2);
 await h2.session_shutdown[0]({}, ctx());
+
+// --- el aviso es de la sesion que lanzo la tarea: otra sesion del mismo
+// proyecto no lo recibe ni se despierta por el (caso real: una sesion nueva
+// arrancaba un turno sola por la tarea de otra)
+const newPi = () => {
+  const t = {}, h = {}, s = [];
+  mod.default({ registerTool: (x) => (t[x.name] = x), on: (e, f) => (h[e] ||= []).push(f),
+                sendMessage: (m, o) => s.push({ m, o }) });
+  return { t, h, s };
+};
+const rA = await run("bg_run", { command: "sleep 1; echo de A", label: "deA" });
+const pB = newPi();
+await pB.h.session_start[0]({}, ctx({ sessionManager: sm("B") }));
+await sleep(3500);
+ok("otra sesion del proyecto no recibe el aviso de una tarea ajena",
+   !pB.s.some((x) => x.m.details.id === rA.details.id), pB.s);
+ok("y no la da por avisada", mod.readJob(rA.details.id).notified !== true, mod.readJob(rA.details.id));
+await pB.h.session_shutdown[0]({}, ctx());
+const pA = newPi();
+await pA.h.session_start[0]({}, ctx());
+for (let k = 0; k < 30 && !pA.s.some((x) => x.m.details.id === rA.details.id); k++) await sleep(250);
+ok("la sesion que la lanzo si recibe el aviso al volver",
+   pA.s.some((x) => x.m.details.id === rA.details.id && x.m.content.includes("de A")), pA.s);
+
+// --- parada desde fuera (otro programa mato el proceso): se avisa sin
+// despertar al agente; nadie espera ese resultado
+await pA.h.input[0]({}, ctx());
+const rk = await run("bg_run", { command: "sleep 30", label: "ajena" });
+await sleep(800);
+mod.killJob(mod.readJob(rk.details.id));        // como un taskkill desde fuera
+for (let k = 0; k < 30 && !pA.s.some((x) => x.m.details.id === rk.details.id); k++) await sleep(250);
+const sk = pA.s.find((x) => x.m.details.id === rk.details.id);
+ok("matada desde fuera: avisa sin despertar al agente",
+   sk && sk.m.details.status === "killed" && !sk.o.triggerTurn && sk.o.deliverAs === "nextTurn", sk);
+await pA.h.session_shutdown[0]({}, ctx());
 
 // --- modo avanzado: bg_watch (cada linea nueva despierta al agente)
 ok("bg_run explica el patron until para esperar una condicion",
