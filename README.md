@@ -92,7 +92,7 @@ python pi_web_bridge.py
 ```
 
 It needs [pi](https://pi.dev) installed on the same machine. Tested with pi
-0.84 and 1.5 (see [Testing](#testing-without-a-model)).
+0.84, 1.5 and 1.9 (see [Testing](#testing-without-a-model)).
 
 On start, the console lists the links to open: the Tailscale address for the
 phone, `localhost` for the same PC, and the home network address if there is
