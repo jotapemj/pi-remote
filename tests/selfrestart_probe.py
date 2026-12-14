@@ -139,9 +139,9 @@ async def main():
             print("  wait/force:", waited, m_wait, m_force, still, m_after)
             checks += [
                 ("ocupado: Wait, Restart anyway y Cancel, apilados",
-                 # "cancel" es el de toda la app (minuscula, T("cancel"))
+                 # "Cancel" es el de toda la app (T("cancel"))
                  busy == ["The agent is busy", "Wait", "Restart anyway",
-                          "cancel"]),
+                          "Cancel"]),
                 ("Cancel no dispara nada", m_cancel == 2),
                 ("cerrarlo por fuera tampoco", m_dismiss == 2),
                 ("Wait: queda en espera, sin bloquear la pantalla",

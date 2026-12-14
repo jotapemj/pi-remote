@@ -19,11 +19,11 @@ async def main():
             # la raiz del menu ofrece 'pi remote settings', con Funciones dentro
             await js("paintSheet('root')")
             has = await js("[...document.querySelectorAll('#sheetBody .pick')]"
-                           ".some(b => /pi remote/.test(b.textContent))")
+                           ".some(b => /pi remote/i.test(b.textContent))")
             checks.append(("la raiz de ajustes lista 'pi remote settings'",
                            has is True))
             await js("(async()=>{[...document.querySelectorAll('#sheetBody .pick')]"
-                     ".find(b => /pi remote/.test(b.textContent)).click();"
+                     ".find(b => /pi remote/i.test(b.textContent)).click();"
                      " await new Promise(r=>setTimeout(r,400));})()")
             has2 = await js("[...document.querySelectorAll('#sheetBody .pick')]"
                             ".some(b => /Funciones/.test(b.textContent))")

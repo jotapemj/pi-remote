@@ -65,7 +65,7 @@ async def ui():
             await js("menuSheet()")
             await asyncio.sleep(0.1)
             await js("(async()=>{[...document.querySelectorAll('#sheetBody .pick')]"
-                     ".find(b => /pi agent/.test(b.textContent)).click();"
+                     ".find(b => /pi agent/i.test(b.textContent)).click();"
                      " await new Promise(r=>setTimeout(r,400));})()")
             pa = await js("[...document.querySelectorAll('#sheetBody .pick')]"
                           ".some(x=>x.querySelector('.pval'))")

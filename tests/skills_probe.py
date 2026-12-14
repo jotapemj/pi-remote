@@ -243,7 +243,7 @@ async def ui():
             await js("paintSheet('root')")
             await asyncio.sleep(0.4)
             await js("(async()=>{[...document.querySelectorAll('#sheetBody .pick')]"
-                     ".find(b=>/pi agent/.test(b.textContent)).click();"
+                     ".find(b=>/pi agent/i.test(b.textContent)).click();"
                      " await new Promise(r=>setTimeout(r,400));})()")
             await js("(async()=>{[...document.querySelectorAll('#sheetBody .pick')]"
                      ".find(b=>/Global settings/.test(b.textContent)).click();"

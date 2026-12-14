@@ -279,7 +279,7 @@ async def ui():
                      "<em>models.json</em>" in dlg["b"]
                      and "reiniciar pi remote" in dlg["b"]),
                     ("botones cancelar/Confirmar",
-                     dlg["no"] == "cancelar" and dlg["ok"] == "Confirmar"),
+                     dlg["no"] == "Cancelar" and dlg["ok"] == "Confirmar"),
                 ]
 
                 # cancelar: nada se escribe

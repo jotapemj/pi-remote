@@ -112,7 +112,7 @@ async def ui():
             # ---- el menu de tres puntos no se sale por la derecha ----
             await js("$('#sheet').classList.add('open')")
             await js("(async()=>{[...document.querySelectorAll('#sheetBody .pick')]"
-                     ".find(b=>/pi agent/.test(b.textContent)).click();"
+                     ".find(b=>/pi agent/i.test(b.textContent)).click();"
                      " await new Promise(r=>setTimeout(r,450));"
                      " [...document.querySelectorAll('#sheetBody .pick')]"
                      ".find(b=>/Global/.test(b.textContent)).click();"

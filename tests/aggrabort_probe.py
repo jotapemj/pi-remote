@@ -213,7 +213,7 @@ async def main():
                 ("card en Functions con dialogo Cancel / Activate",
                  ui["dlg"]["title"] == "Aggressive abort"
                  and ui["dlg"]["ok"] == "Activate"
-                 and ui["dlg"]["no"] == "cancel"
+                 and ui["dlg"]["no"] == "Cancel"
                  and ui["dlg"]["body"].endswith("ignores the stop.")),
                 ("cancelar lo deja apagado", ui["afterCancel"] == ["false", False]),
                 ("activar lo enciende y lo recuerda",

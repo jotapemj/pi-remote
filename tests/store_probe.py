@@ -453,7 +453,7 @@ async def ui():
                 await js("paintSheet('root')")
                 await asyncio.sleep(0.35)
                 await js("""(()=>{[...document.querySelectorAll('#sheetBody .pick')]
-                  .find(b=>/pi agent/.test(b.textContent)).click();})()""")
+                  .find(b=>/pi agent/i.test(b.textContent)).click();})()""")
                 await asyncio.sleep(0.4)
                 cardtxt = await js("""[...document.querySelectorAll('#sheetBody .pick')]
                   .map(b=>b.querySelector('.txt span').textContent)""")
@@ -482,8 +482,8 @@ async def ui():
                 checks += [
                     ("caja de busqueda con X", lay["q"] and lay["x"]),
                     ("los cinco chips de filtro",
-                     lay["chips"] == ["All types", "extension", "skill",
-                                      "prompt", "Installed"]),
+                     lay["chips"] == ["All types", "Extension", "Skill",
+                                      "Prompt", "Installed"]),
                     ("el boton de orden, fuera del scroller de chips",
                      lay["fb"] and lay["chiprow"]
                      and not lay["fbInChips"]),
@@ -518,14 +518,14 @@ async def ui():
 
                 # ---- chip de filtro: solo extensions ----
                 await js("""(()=>{[...document.querySelectorAll('.storechips .chip')]
-                  .find(c=>c.textContent==='extension').click();})()""")
+                  .find(c=>c.textContent==='Extension').click();})()""")
                 await asyncio.sleep(1.6)
                 f = await js("""(()=>{
                   const on=[...document.querySelectorAll('.chip.on')]
                     .map(c=>c.textContent);
                   return {on, n:document.querySelectorAll('#storeRes .pkrow').length};})()""")
                 checks += [
-                    ("el chip extension queda activo", f["on"] == ["extension"]),
+                    ("el chip extension queda activo", f["on"] == ["Extension"]),
                     ("el filtro repinto la lista", f["n"] >= 1),
                 ]
 
@@ -536,7 +536,7 @@ async def ui():
                 await js("$('#sheetBody').scrollTop = 600")
                 await asyncio.sleep(0.4)
                 await js("""(()=>{[...document.querySelectorAll('.storechips .chip')]
-                  .find(c=>c.textContent==='skill').click();})()""")
+                  .find(c=>c.textContent==='Skill').click();})()""")
                 await asyncio.sleep(0.07)
                 fading = await js("[+getComputedStyle($('#storeRes')).opacity,"
                                   " !!document.querySelector('#storeRes.wait')]")

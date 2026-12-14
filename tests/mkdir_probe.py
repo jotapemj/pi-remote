@@ -47,7 +47,7 @@ async def main():
                  dlg[0] and dlg[1] == "Crear directorio" and dlg[2]),
                 ("Confirmar apagado sin nombre", dlg[3] is True),
                 ("Confirmar y Cancelar", dlg[4] == "Confirmar"
-                 and dlg[5] is False and dlg[6].lower() == "cancelar"),
+                 and dlg[5] is False and dlg[6] == "Cancelar"),
                 ("el campo toma el foco", dlg[7] is True),
             ]
 

@@ -113,12 +113,12 @@ async def ui():
                   .map(b=>b.querySelector('.txt span').textContent)""")
                 checks += [
                     ("la raiz lista 'pi remote settings'",
-                     "pi remote settings" in rootrows),
+                     "Pi remote settings" in rootrows),
                     ("la raiz lista 'pi agent settings'",
-                     "pi agent settings" in rootrows),
+                     "Pi agent settings" in rootrows),
                 ]
                 await js("(async()=>{[...document.querySelectorAll('#sheetBody .pick')]"
-                         ".find(b=>/pi remote/.test(b.textContent)).click();"
+                         ".find(b=>/pi remote/i.test(b.textContent)).click();"
                          " await new Promise(r=>setTimeout(r,400));})()")
                 premote = await js("""[...document.querySelectorAll('#sheetBody .pick')]
                   .map(b=>b.querySelector('.txt span').textContent)""")
@@ -131,7 +131,7 @@ async def ui():
                 await js("goBack()")
                 await asyncio.sleep(0.4)
                 await js("(async()=>{[...document.querySelectorAll('#sheetBody .pick')]"
-                         ".find(b=>/pi agent/.test(b.textContent)).click();"
+                         ".find(b=>/pi agent/i.test(b.textContent)).click();"
                          " await new Promise(r=>setTimeout(r,400));})()")
                 pagent = await js("""[...document.querySelectorAll('#sheetBody .pick')]
                   .map(b=>b.querySelector('.txt span').textContent)""")
@@ -230,14 +230,14 @@ async def ui():
                   document.querySelector('#modalOk').textContent])()""")
                 checks.append(("salir sin guardar pregunta",
                                uns and uns[0] == "Save changes?"
-                               and uns[1] == "no" and uns[2] == "yes"))
+                               and uns[1] == "No" and uns[2] == "Yes"))
                 await js("$('#modalNo').click()")  # no: descartar y salir
                 await asyncio.sleep(0.4)
                 checks += [
                     ("no guardar: no se envio nada",
                      (await js("window.__sent.length")) == 0),
                     ("no guardar: la hoja volvio a pi agent",
-                     (await js("$('#sheetTitle').textContent")) == "pi agent settings"),
+                     (await js("$('#sheetTitle').textContent")) == "Pi agent settings"),
                 ]
 
                 # ---- back con cambios: si = guardar y salir ----
@@ -268,7 +268,7 @@ async def ui():
                     ("si guardar: se envio el borrado (toggle off)",
                      bool(s2) and s2.get("delete") is True),
                     ("si guardar: la hoja salio",
-                     (await js("$('#sheetTitle').textContent")) == "pi agent settings"),
+                     (await js("$('#sheetTitle').textContent")) == "Pi agent settings"),
                 ]
 
                 # ---- procedencia en el readout ----
