@@ -122,6 +122,46 @@ LONG_STATE = """(() => {
 })()"""
 
 
+
+# las dos tablas de JP (ESP32): 4 columnas no caben en el movil, 3 si
+TABLE_PARTS = "\n".join([
+    "| # | Componente | Para qu\u00e9 | Notas |",
+    "|---|---|---|---|",
+    "| 1 | **ESP32-S3 SuperMini** | Cerebro: USB host + WiFi | Ya lo tienes |",
+    "| 2 | **ATGM336H-5N31** (GOOUUU, con antena IPEX) | Geoetiquetado | El de Amazon |",
+    "| 3 | **Adaptador OTG** USB-C macho -> USB-A hembra | Conectar la c\u00e1mara | Que sea OTG de datos, no solo carga |",
+    "| 4 | **Cable USB-A -> mini-USB** | Hasta la 600D | Cuanto m\u00e1s corto, mejor |",
+    "| 5 | **Bater\u00eda LiPo 1S** (1000-2000 mAh) | Autonom\u00eda | |",
+    "| 6 | **M\u00f3dulo de carga + elevador a 5 V** (tipo IP5306 o TP4056 + MT3608) | Sacar 5 V de la LiPo | El USB-C est\u00e1 ocupado por la c\u00e1mara |",
+    "| 7 | **Adaptador USB-UART 3,3 V** (CP2102 / CH340) | Ver los logs | Solo para desarrollo |",
+])
+TABLE_PINS = "\n".join([
+    "| Pin | Conecta a | Funci\u00f3n |",
+    "|---|---|---|",
+    "| **5V** | Salida 5 V | Alimenta la placa |",
+    "| **GND** | GND com\u00fan | |",
+    "| **GPIO2** | GPS **TX** | RX de UART1 |",
+])
+
+CARDS_STATE = """(() => {
+  const ws = [...document.querySelectorAll('.said .twrap')];
+  const st = w => ({cards: w.classList.contains('cards'),
+    tableW: w.querySelector('table').offsetWidth,
+    over: Math.max(w.scrollWidth - w.clientWidth,
+                   w.querySelector('table').offsetWidth - w.clientWidth)});
+  const cs = [...ws[0].querySelectorAll('.tcard')];
+  const dt = c => [...c.querySelectorAll('dt')].map(x => x.textContent);
+  const d0 = cs[0] && cs[0].querySelector('dt'), v0 = cs[0] && cs[0].querySelector('dd');
+  return {w0: st(ws[0]), w1: st(ws[1]), n: cs.length,
+    titles: cs.map(c => (c.querySelector('.tct') || {}).textContent),
+    dt1: cs[0] ? dt(cs[0]) : [], dt5: cs[4] ? dt(cs[4]).length : -1,
+    strong1: cs[0] ? (cs[0].querySelector('dd strong, dd b') || {}).textContent : null,
+    loose: ws[0].querySelectorAll('.tcards > :not(.tcard)').length,
+    dtColor: d0 ? getComputedStyle(d0).color : '',
+    ddColor: v0 ? getComputedStyle(v0).color : '',
+    pageOver: document.documentElement.scrollWidth - innerWidth};
+})()"""
+
 async def main():
     checks = []
     with Bridge(), FakeProject():
@@ -200,42 +240,65 @@ async def main():
                  rv["table"] <= rv["wrap"] + 1),
             ]
 
-            # --- fundido lateral al desplazar: nada en reposo ni en topes
-            wide = "\n".join([
-                "| " + " | ".join("columna%d" % i for i in range(12)) + " |",
-                "|" + "---|" * 12,
-                "| " + " | ".join("valor%d" % i for i in range(12)) + " |"])
+            # --- fichas: la tabla que no cabe pasa a una ficha por fila;
+            # la que cabe sigue siendo tabla (las dos de JP, mismo mensaje)
             await js("feed.innerHTML=''; nodes.clear();"
                      " render({id:5, kind:'assistant', streaming:false,"
-                     " text:%s}); paint();" % json.dumps(wide))
-            await asyncio.sleep(0.2)
-            FADE = ("(() => { const w = $('.said .twrap');"
-                    " const cs = getComputedStyle(w);"
-                    " return [w.classList.contains('fl'),"
-                    " w.classList.contains('fr'),"
-                    " (cs.maskImage || cs.webkitMaskImage || 'none') !== 'none',"
-                    " w.scrollWidth - w.clientWidth]; })()")
-            rest = await js(FADE)
-
-            async def to(x):
-                await js("(() => { const w = $('.said .twrap');"
-                         " w.scrollLeft = %s; })()" % x)
-                await asyncio.sleep(0.15)
-                return await js(FADE)
-            mid = await to(80)
-            end = await to(99999)
-            back = await to(0)
-            print("  fundido: reposo=%s medio=%s final=%s vuelta=%s"
-                  % (rest, mid, end, back))
+                     " text:%s}); paint();" % json.dumps(
+                         TABLE_PARTS + "\n\n" + TABLE_PINS))
+            await asyncio.sleep(0.3)
+            c = await js(CARDS_STATE)
+            print("  fichas:", json.dumps(c, ensure_ascii=True))
             checks += [
-                ("tabla ancha: hay desplazamiento", rest[3] > 100),
-                ("en reposo, sin fundido", rest[:3] == [False, False, False]),
-                ("a medio desplazar, fundido en los dos lados",
-                 mid[:3] == [True, True, True]),
-                ("en el tope derecho, solo el izquierdo",
-                 end[:2] == [True, False] and end[2] is True),
-                ("de vuelta al tope izquierdo, sin fundido",
-                 back[:3] == [False, False, False]),
+                ("4 columnas a 412 px: fichas, la tabla oculta",
+                 c["w0"]["cards"] is True and c["w0"]["tableW"] == 0),
+                ("una ficha por fila, titulo = primera celda",
+                 c["n"] == 7 and c["titles"][:2] == ["1", "2"]),
+                ("pares cabecera valor, negrita conservada",
+                 c["dt1"] == ["Componente", "Para qu\u00e9", "Notas"]
+                 and c["strong1"] == "ESP32-S3 SuperMini"),
+                ("celda vacia fuera (fila 5 sin Notas)", c["dt5"] == 2),
+                ("sin cabecera suelta ni scroll lateral",
+                 c["loose"] == 0 and c["w0"]["over"] <= 1),
+                ("etiqueta atenuada, valor en tinta",
+                 c["dtColor"] != c["ddColor"]),
+                ("3 columnas que caben: siguen siendo tabla",
+                 c["w1"]["cards"] is False and c["w1"]["tableW"] > 0
+                 and c["w1"]["over"] <= 1),
+            ]
+
+            # ancho de escritorio: la de 4 cabe y vuelve a tabla; al
+            # estrecharse otra vez, fichas
+            await p.cmd("Emulation.setDeviceMetricsOverride", width=1500,
+                        height=900, deviceScaleFactor=1, mobile=False)
+            await asyncio.sleep(0.5)
+            wide = await js(CARDS_STATE)
+            await p.cmd("Emulation.setDeviceMetricsOverride", width=412,
+                        height=880, deviceScaleFactor=2, mobile=True)
+            await asyncio.sleep(0.5)
+            narrow = await js(CARDS_STATE)
+            print("  escritorio:", json.dumps(wide["w0"]),
+                  "movil:", json.dumps(narrow["w0"]))
+            checks += [
+                ("escritorio ancho: la de 4 cabe, tabla",
+                 wide["w0"]["cards"] is False and wide["w0"]["over"] <= 1),
+                ("al estrechar: fichas otra vez",
+                 narrow["w0"]["cards"] is True and narrow["n"] == 7),
+            ]
+
+            # letra mas grande: la de 3 deja de caber y pasa a fichas
+            await js("setSize(SIZES.length - 1)")
+            await asyncio.sleep(0.3)
+            big = await js(CARDS_STATE)
+            await js("setSize(SIZES.indexOf(14))")
+            await asyncio.sleep(0.3)
+            back = await js(CARDS_STATE)
+            print("  letra grande:", json.dumps(big["w1"]),
+                  "vuelta:", json.dumps(back["w1"]))
+            checks += [
+                ("letra grande: la tabla se vuelve a medir",
+                 big["w1"]["over"] <= 1 and back["w1"]["over"] <= 1
+                 and back["w1"]["cards"] is False),
             ]
 
             checks.append(("sin errores de consola en el navegador",
@@ -243,4 +306,5 @@ async def main():
     return checks
 
 
-raise SystemExit(report(asyncio.run(main())))
+if __name__ == "__main__":
+    raise SystemExit(report(asyncio.run(main())))

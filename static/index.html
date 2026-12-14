@@ -528,23 +528,22 @@ main{flex:1; overflow-y:auto; overflow-x:hidden; padding:16px var(--gut) 8px; po
 .said pre code{background:none;padding:0;color:var(--box-ink);font-size:.9em}
 /* tablas GFM: rejilla de instrumento, texto en la fuente del chat. El texto largo parte en
    lineas, solo por espacios (partir palabras dejaba columnas de 2 letras), y
-   cada columna tiene un minimo; si no cabe, scroll propio */
+   cada columna tiene un minimo; si aun asi no cabe, fichas (tblFit) */
 .said .twrap{overflow-x:auto; margin:.9em 0; -webkit-overflow-scrolling:touch}
-/* fundido lateral de la tabla: solo cuando ya se ha desplazado (en reposo
-   nada) y nunca en el lado que esta en su tope (twFade) */
-.said .twrap.fr{
-  -webkit-mask-image:linear-gradient(90deg,#000 0,
-    #000 calc(100% - 22px),transparent 100%);
-  mask-image:linear-gradient(90deg,#000 0,
-    #000 calc(100% - 22px),transparent 100%)}
-.said .twrap.fl{
-  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 22px,#000 100%);
-  mask-image:linear-gradient(90deg,transparent 0,#000 22px,#000 100%)}
-.said .twrap.fl.fr{
-  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 22px,
-    #000 calc(100% - 22px),transparent 100%);
-  mask-image:linear-gradient(90deg,transparent 0,#000 22px,
-    #000 calc(100% - 22px),transparent 100%)}
+/* fichas: una por fila. La primera celda, titulo; el resto, pares
+   cabecera valor. Vacias fuera */
+.said .twrap.cards{overflow:visible}
+.said .twrap.cards > table, .said .twrap:not(.cards) > .tcards{display:none}
+.tcards{font:400 .93em/1.5 var(--chat-font,var(--sans));
+  font-variant-numeric:tabular-nums; border-top:1px solid var(--rule)}
+.tcard{padding:10px 0; border-bottom:1px solid var(--rule)}
+.tcard .tct{color:var(--ink); font-weight:600}
+.tcard .tct + dl{margin-top:5px}
+.tcard dl{display:grid; grid-template-columns:fit-content(40%) 1fr;
+  gap:4px 14px; margin:0}
+.tcard dt{color:var(--dim); font-size:.9em; line-height:1.67}
+.tcard dd{margin:0; color:var(--ink); min-width:0}
+.tcard code{font-size:.96em}
 .said table{border-collapse:collapse; font:400 .93em/1.5 var(--chat-font,var(--sans));
   font-variant-numeric:tabular-nums}   /* cifras alineadas por columna */
 .said th,.said td{border:1px solid var(--rule); padding:6px 11px;
@@ -4624,18 +4623,58 @@ function legacyCopy(text){
   return ok;
 }
 /* los <details> nativos abren de golpe: se anima la altura a mano */
-/* tablas: fundido en el lado que aun esconde columnas, solo tras empezar a
-   desplazar. scroll no burbujea: se escucha en captura */
-function twFade(w){
-  const sl = w.scrollLeft, max = w.scrollWidth - w.clientWidth;
-  const moved = sl > 1;
-  w.classList.toggle("fl", moved);
-  w.classList.toggle("fr", moved && sl < max - 1);
+/* tablas: si la tabla no cabe a lo ancho, fichas (una por fila). Se mide
+   la tabla pintada, no las columnas: la que cabe sigue siendo tabla. */
+function tblCards(t){
+  const heads = [...t.querySelectorAll("thead th")].map(th => th.innerHTML);
+  const rows = [...t.querySelectorAll("tbody tr")]
+    .map(tr => [...tr.children].map(td => td.innerHTML.trim()));
+  const len = h => h.replace(/<[^>]*>/g, "").trim().length;
+  // primera columna corta en todas las filas (#, nombre): titulo de la ficha
+  const titled = rows.every(r => len(r[0] || "") <= 40);
+  const box = document.createElement("div");
+  box.className = "tcards";
+  box.innerHTML = rows.map(r => {
+    const pairs = r.map((c, k) => (k === 0 && titled) || !c ? ""
+      : `<dt>${heads[k] || ""}</dt><dd>${c}</dd>`).join("");
+    return `<div class="tcard">`
+      + (titled && r[0] ? `<div class="tct">${r[0]}</div>` : "")
+      + (pairs ? `<dl>${pairs}</dl>` : "") + `</div>`;
+  }).join("");
+  return box;
 }
-feed.addEventListener("scroll", e=>{
-  const w = e.target;
-  if(w.classList && w.classList.contains("twrap")) twFade(w);
-}, true);
+function tblFit(w){
+  const t = w.querySelector(":scope > table");
+  if(!t || !w.clientWidth) return;            // oculta: el observador avisa
+  w._tw = w.clientWidth;
+  w.classList.remove("cards");                // medir la tabla, sin pintar
+  const over = t.offsetWidth > w.clientWidth + 1;
+  if(over && !w.querySelector(":scope > .tcards")) w.appendChild(tblCards(t));
+  w.classList.toggle("cards", over);
+}
+/* solo cambios de ANCHO (girar, cajon, ventana, abrir un plegado); el alto
+   cambia al pasar a fichas y no debe volver a medir */
+const tblRo = new ResizeObserver(es => {
+  const todo = es.map(e => e.target).filter(w => w.isConnected
+    && Math.round(w.clientWidth) !== Math.round(w._tw || 0));
+  if(todo.length) requestAnimationFrame(() => todo.forEach(tblFit));
+});
+/* las tablas nacen en muchos sitios (streaming, Block, historial, plegados):
+   se enganchan al entrar al feed, antes de pintar, y se sueltan al salir */
+new MutationObserver(recs => {
+  const each = (n, f) => {
+    if(n.nodeType !== 1) return;
+    if(n.classList.contains("twrap")) f(n);
+    else n.querySelectorAll(".twrap").forEach(f);
+  };
+  for(const r of recs){
+    r.removedNodes.forEach(n => each(n, w => tblRo.unobserve(w)));
+    r.addedNodes.forEach(n => each(n, w => { tblFit(w); tblRo.observe(w); }));
+  }
+}).observe(feed, {childList: true, subtree: true});
+// tamano o fuente del chat: mismo ancho de caja, otra tabla
+function tblRefit(){ document.querySelectorAll(".twrap").forEach(tblFit); }
+if(document.fonts) document.fonts.ready.then(tblRefit);
 feed.addEventListener("click", e=>{
   // miniatura de tool o foto del usuario -> a lo grande
   const tim = e.target.closest(".tim, .uimgs img");
@@ -9458,6 +9497,7 @@ function applySize(step){
 function setSize(step){
   try { localStorage.setItem("pi.chatPx", String(SIZES[step])); } catch(e){}
   applySize(step);
+  tblRefit();                      // la letra cambia el ancho de la tabla
 }
 applySize(sizeStep());
 
@@ -9919,6 +9959,7 @@ function setFont(id){
   const f = FONTS.find(x => x.id === id) || FONTS[0];
   document.documentElement.style.setProperty("--chat-font", f.css);
   try { localStorage.setItem("pi.font", f.id); } catch(e){}
+  tblRefit();
 }
 setFont(fontPref());
 
