@@ -7412,6 +7412,60 @@ async def browse(path: str = Query(""), token: str = Query("")):
             "dirs": list_dirs(here), "mark": looks_like_project(here)}
 
 
+BAD_NAME_CHARS = set('<>:"/\\|?*')
+
+
+def mkdir_error(name):
+    """Why a folder name is not valid, or "" if it is."""
+    if not name or name in (".", ".."):
+        return "empty name"
+    if any(c in BAD_NAME_CHARS or ord(c) < 32 for c in name):
+        return "invalid character"
+    # Windows quita punto y espacio finales: la carpeta saldria con otro nombre
+    if name[-1] in ". ":
+        return "invalid name"
+    if WIN_RESERVED.match(name):               # el mismo filtro que las subidas
+        return "reserved name"
+    if len(name) > 200:
+        return "name too long"
+    return ""
+
+
+@app.post("/api/mkdir")
+async def make_dir(request: Request, token: str = Query("")):
+    """Carpeta nueva desde el selector de proyecto, dentro de la que muestra.
+    Mismas guardas que el selector: nada en zona bloqueada."""
+    if not good_token(token) or READ_ONLY:
+        return JSONResponse({"error": "bad token"}, status_code=403)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "bad request"}, status_code=400)
+    name = str(body.get("name") or "").strip()
+    err = mkdir_error(name)
+    if err:
+        return JSONResponse({"error": err}, status_code=400)
+    try:
+        parent = Path(str(body.get("path") or "")).resolve()
+    except OSError:
+        return JSONResponse({"error": "bad path"}, status_code=400)
+    if not str(body.get("path") or "") or not parent.is_dir():
+        return JSONResponse({"error": "bad path"}, status_code=400)
+    target = parent / name
+    if is_blocked(parent) or is_blocked(target):
+        return JSONResponse({"error": "blocked folder"}, status_code=403)
+    try:
+        target.mkdir()
+    except FileExistsError:
+        return JSONResponse({"error": "already exists"}, status_code=409)
+    except OSError as exc:
+        return JSONResponse({"error": exc.strerror or "cannot create"},
+                            status_code=500)
+    return {"ok": True, "path": str(target)}
+
+
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket, token: str = Query("")):
     if not good_token(token) or not same_origin(ws):

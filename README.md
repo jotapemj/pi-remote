@@ -376,6 +376,9 @@ A **project** is a working directory on the PC, and inside each one live pi's
 existing sessions. Pick a folder from the picker and the bridge launches pi
 there. The choice persists: after a restart it reopens the last project and its
 last session (as long as that `.jsonl` still exists; otherwise a fresh one).
+The folder-plus button next to the path creates a new folder inside the one
+shown (`POST /api/mkdir`), so a new project can start from the phone. It obeys
+the same limits as the picker: nothing inside system or app-data folders.
 
 <p align="center">
   <img src="docs/sidebar.png" width="860"

@@ -3253,6 +3253,8 @@ const ICONS = {
   // cuadrito con lapiz (edit_square): chat nuevo
   newchat:"M9 15v-4.25l9.175-9.175q.3-.3.675-.45t.75-.15q.4 0 .763.15t.662.45L22.425 3q.275.3.425.663T23 4.4t-.137.738t-.438.662L13.25 15zm10.6-9.2l1.425-1.4l-1.4-1.4L18.2 4.4zM5 21q-.825 0-1.412-.587T3 19V5q0-.825.588-1.412T5 3h8.925L7 9.925V17h7.05L21 10.05V19q0 .825-.587 1.413T19 21z",
   up:"M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z",
+  // carpeta con + (create_new_folder): carpeta nueva en el selector
+  newfolder:"M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z",
   // flecha curva descendente a la derecha (subdirectory_arrow_right)
   subdir:"M19 15l-6 6-1.42-1.42L15.17 16H4V4h2v10h9.17l-3.58-3.58L13 9l6 6z",
   done:"M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z",
@@ -7921,7 +7923,7 @@ const STR = {
       auto:"auto", light:"light", dark:"dark",
       noProject:"no project", noProjectHint:"Tap to choose a folder",
       project:"project", commands:"commands", useFolder:"use this folder",
-      up:"up", noSub:"no subfolders here", ask:"Ask pi to do something",
+      up:"up", noSub:"no subfolders here", mkdirT:"Create directory", mkdirName:"Name", mkdirFail:"Could not create the folder", mkExists:"A folder with that name already exists here.", mkBad:"Invalid folder name.", ask:"Ask pi to do something",
       pickFirst:"Pick a project first",
       unnamed:"unnamed session", noModel:"no model", queued:"queued",
       linkWait:"Connecting\u2026", linkOffT:"No link", linkOffH:"The bridge does not answer. Tap to retry.", linkRetry:"retry in {s} s", linkSend:"No link to the PC: the message stays in the box", reconnecting:"reconnecting", matching:"matching",
@@ -8080,7 +8082,7 @@ const STR = {
       auto:"auto", light:"claro", dark:"oscuro",
       noProject:"sin proyecto", noProjectHint:"Toca para elegir carpeta",
       project:"proyecto", commands:"comandos", useFolder:"usar esta carpeta",
-      up:"subir", noSub:"aqu\u00ed no hay subcarpetas", ask:"Pide algo a pi",
+      up:"subir", noSub:"aqu\u00ed no hay subcarpetas", mkdirT:"Crear directorio", mkdirName:"Nombre", mkdirFail:"No se pudo crear la carpeta", mkExists:"Ya existe una carpeta con ese nombre aqu\u00ed.", mkBad:"Nombre de carpeta no v\u00e1lido.", ask:"Pide algo a pi",
       pickFirst:"Elige un proyecto",
       unnamed:"sesi\u00f3n sin nombre", noModel:"sin modelo", queued:"en cola",
       linkWait:"Conectando\u2026", linkOffT:"Sin enlace", linkOffH:"El puente no responde. Toca para reintentar.", linkRetry:"reintento en {s} s", linkSend:"Sin enlace con el PC: el mensaje sigue en la caja", reconnecting:"reconectando", matching:"que empiezan por",
@@ -8240,7 +8242,7 @@ const STR = {
       ok:"OK", auto:"auto", light:"hell", dark:"dunkel",
       noProject:"kein Projekt", noProjectHint:"Tippen, um einen Ordner zu w\u00e4hlen",
       project:"Projekt", commands:"Befehle", useFolder:"diesen Ordner verwenden",
-      up:"hoch", noSub:"hier gibt es keine Unterordner",
+      up:"hoch", noSub:"hier gibt es keine Unterordner", mkdirT:"Verzeichnis erstellen", mkdirName:"Name", mkdirFail:"Ordner konnte nicht erstellt werden", mkExists:"Hier gibt es bereits einen Ordner mit diesem Namen.", mkBad:"Ung\u00fcltiger Ordnername.",
       ask:"Frag pi, etwas zu tun", pickFirst:"Zuerst ein Projekt w\u00e4hlen",
       unnamed:"Sitzung ohne Namen", noModel:"kein Modell",
       queued:"in der Warteschlange", linkWait:"Verbinde\u2026", linkOffT:"Keine Verbindung", linkOffH:"Die Br\u00fccke antwortet nicht. Tippen zum Wiederholen.", linkRetry:"neuer Versuch in {s} s", linkSend:"Keine Verbindung zum PC: die Nachricht bleibt im Feld", reconnecting:"verbinde neu",
@@ -8404,7 +8406,7 @@ const STR = {
       ok:"OK", auto:"auto", light:"clair", dark:"sombre",
       noProject:"aucun projet", noProjectHint:"Touchez pour choisir un dossier",
       project:"Projet", commands:"Commandes", useFolder:"utiliser ce dossier",
-      up:"monter", noSub:"aucun sous-dossier ici",
+      up:"monter", noSub:"aucun sous-dossier ici", mkdirT:"Cr\u00e9er un dossier", mkdirName:"Nom", mkdirFail:"Impossible de cr\u00e9er le dossier", mkExists:"Un dossier portant ce nom existe d\u00e9j\u00e0 ici.", mkBad:"Nom de dossier invalide.",
       ask:"Demandez \u00e0 pi de faire quelque chose", pickFirst:"Choisissez d'abord un projet",
       unnamed:"Session sans nom", noModel:"aucun mod\u00e8le",
       queued:"en file d'attente", linkWait:"Connexion\u2026", linkOffT:"Sans liaison", linkOffH:"Le pont ne r\u00e9pond pas. Touchez pour r\u00e9essayer.", linkRetry:"nouvel essai dans {s} s", linkSend:"Pas de liaison avec le PC : le message reste dans la zone", reconnecting:"reconnexion\u2026",
@@ -8565,7 +8567,7 @@ const STR = {
       ok:"OK", auto:"auto", light:"clara", dark:"escura",
       noProject:"sem projeto", noProjectHint:"toque para escolher uma pasta",
       project:"projeto", commands:"comandos", useFolder:"usar esta pasta",
-      up:"subir", noSub:"n\u00e3o h\u00e1 subpastas aqui",
+      up:"subir", noSub:"n\u00e3o h\u00e1 subpastas aqui", mkdirT:"Criar diret\u00f3rio", mkdirName:"Nome", mkdirFail:"N\u00e3o foi poss\u00edvel criar a pasta", mkExists:"J\u00e1 existe uma pasta com esse nome aqui.", mkBad:"Nome de pasta inv\u00e1lido.",
       ask:"Pe\u00e7a ao pi para fazer algo", pickFirst:"escolha um projeto primeiro",
       unnamed:"sess\u00e3o sem nome", noModel:"sem modelo",
       queued:"na fila", linkWait:"A ligar\u2026", linkOffT:"Sem liga\u00e7\u00e3o", linkOffH:"A ponte n\u00e3o responde. Toque para tentar de novo.", linkRetry:"nova tentativa em {s} s", linkSend:"Sem liga\u00e7\u00e3o ao PC: a mensagem fica na caixa", reconnecting:"a reconectar\u2026",
@@ -8721,7 +8723,7 @@ const STR = {
       ok:"确定", auto:"自动", light:"浅色", dark:"深色",
       noProject:"无项目", noProjectHint:"点按选择文件夹",
       project:"项目", commands:"命令", useFolder:"使用此文件夹",
-      up:"上一级", noSub:"此处没有子文件夹",
+      up:"上一级", noSub:"此处没有子文件夹", mkdirT:"创建目录", mkdirName:"名称", mkdirFail:"无法创建文件夹", mkExists:"此处已存在同名文件夹。", mkBad:"文件夹名称无效。",
       ask:"告诉 pi 要做什么", pickFirst:"先选择一个项目",
       unnamed:"未命名会话", noModel:"无模型",
       queued:"排队中", linkWait:"正在连接…", linkOffT:"无连接", linkOffH:"桥接无响应。点按重试。", linkRetry:"{s} 秒后重试", linkSend:"未连接到电脑：消息保留在输入框中", reconnecting:"重新连接中…",
@@ -13951,7 +13953,11 @@ async function browse(path){
   up.onclick = () => browse(d.parent);
   const where = document.createElement("span");
   where.className = "path"; where.textContent = tilde(d.path);
-  nav.append(up, where); body.appendChild(nav);
+  const mk = document.createElement("button");
+  mk.className = "iconbtn ico mkdir"; mk.innerHTML = ico("newfolder");
+  mk.title = mk.ariaLabel = T("mkdirT");
+  mk.onclick = () => mkdirAsk(d.path);
+  nav.append(up, where, mk); body.appendChild(nav);
 
   const use = document.createElement("button");
   use.className = "usebtn";
@@ -13982,6 +13988,30 @@ async function browse(path){
     body.appendChild(p);
   }
   $("#sheet").classList.add("open"); navArm();
+}
+
+/* carpeta nueva dentro de la que muestra el selector; al crearla se
+   relista. Sin nombre, Confirmar queda apagado */
+function mkdirAsk(dir){
+  openModal(T("mkdirT"), "", async v => {
+    const name = (v || "").trim();
+    if(!name) return;
+    let d;
+    try {
+      const r = await fetch("/api/mkdir?token=" + encodeURIComponent(TOKEN), {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({path: dir, name})});
+      d = await r.json();
+    } catch(e){ d = {error: "cannot reach the bridge"}; }
+    if(d && d.ok) return browse(dir);
+    const e = (d && d.error) || "";
+    modal(T("mkdirFail"), esc(e === "already exists" ? T("mkExists")
+      : /name|character/.test(e) ? T("mkBad") : e));
+  }, {input: T("mkdirName"), ok: T("confirm"), plain: true});
+  const inp = $("#modalInput"), ok = $("#modalOk");
+  inp.setAttribute("enterkeyhint", "done");
+  const check = () => { ok.disabled = !inp.value.trim(); };
+  inp.addEventListener("input", check); check();
 }
 
 // ---- providers (models.json): ver, editar y añadir. Pi los relee al
