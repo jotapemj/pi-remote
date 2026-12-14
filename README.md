@@ -1014,8 +1014,18 @@ of optional switches, each remembered per browser.
     leaves your network. The repo ships none of it: switching it on asks
     first, then installs the `kokoro-onnx` package into the bridge's Python
     and downloads the model (~360 MB, checked against a fixed SHA-256) to
-    `voice/`. Code blocks, tables and links are skipped; long paths are read
-    as the file name. Spanish uses blended voices (an English voice for the
+    `voice/`. Code blocks and tables are announced, not read ("see the code
+    in the chat"); links and long paths are reduced to their text and file
+    name. Secrets are never spoken: IP addresses, emails, credentials,
+    `key=value` passwords, hashes, long tokens and hex values are dropped,
+    and so is inline code that holds code symbols. What the speech engine
+    would otherwise spell by name (foreign scripts, emoji, symbols) is
+    dropped too, and the rest is put into words: units after a number,
+    versions, dates, ranges, comparisons, acronyms, file names (with a
+    dictionary of ~480 formats, `tts_formats.py`) and identifiers, which are
+    read with English phonemes. A sentence written in capitals is read as a
+    sentence; a list of acronyms stays spelled. Spanish uses blended
+    voices (an English voice for the
     intonation, a Spanish one for the pronunciation); English uses the
     English voice alone. About twice real time on a 2017 laptop CPU, so
     playback starts after the first sentence and never waits. While it
