@@ -207,14 +207,29 @@ async def in_page():
             await asyncio.sleep(0.3)
             big_note = await js("[...document.querySelectorAll('.note')].pop().textContent")
             nchips = await js("document.querySelectorAll('#thumbsIn .fchip').length")
-            # con una subida a medias no se envia
-            await js("pendingFiles.push({name:'x', size:1, el: document.createElement('div')})")
+            # con una subida a medias: aro al 40 %, fondo oscuro, enviar apagado
+            notes0 = await js("document.querySelectorAll('.note').length")
+            await js("window.__c = pendingFiles[0].card; pendingFiles[0].card = null;"
+                     " pendingFiles[0].pct = 40; fileChip(pendingFiles[0])")
+            await asyncio.sleep(0.5)
+            mid = await js("""(() => { const c = $('#thumbsIn .fchip'), s = $('#send');
+              const rf = c.querySelector('.upr .rf');
+              return {up: c.classList.contains('up'),
+                ring: +getComputedStyle(c.querySelector('.upr')).opacity,
+                off: parseFloat(getComputedStyle(rf).strokeDashoffset),
+                bg: getComputedStyle(c).backgroundColor,
+                icon: +getComputedStyle(c.querySelector('.fci')).opacity,
+                wait: s.classList.contains('upwait'),
+                pe: getComputedStyle(s).pointerEvents}; })()""")
             await js("box.value = 'mira'; submit()")
             await asyncio.sleep(0.3)
-            wait_note = await js("[...document.querySelectorAll('.note')].pop().textContent")
+            notes1 = await js("document.querySelectorAll('.note').length")
             held = await js("box.value")
-            await js("pendingFiles.pop()")
-            print("  ficha:", chip, big_note, nchips, wait_note, held)
+            await js("pendingFiles[0].card = window.__c; fileChip(pendingFiles[0])")
+            await asyncio.sleep(0.4)
+            after = await js("""({wait: $('#send').classList.contains('upwait'),
+              bg: getComputedStyle($('#thumbsIn .fchip')).backgroundColor})""")
+            print("  ficha:", chip, big_note, nchips, mid, after, held)
             shot = os.environ.get("PI_SHOT")       # carpeta: capturas a ojo
             if shot:
                 await p.shot(os.path.join(shot, "upload_chip.png"))
@@ -227,8 +242,15 @@ async def in_page():
                  first == "10 B"),
                 ("mas de 100 MB: aviso con el nombre, sin ficha",
                  big_note == "enorme.iso pasa de 100 MB" and nchips == 1),
-                ("con una subida a medias no se envia",
-                 wait_note == "Aún se suben archivos" and held == "mira"),
+                ("subiendo: aro visible al 40 % en lugar del icono",
+                 mid["up"] and mid["ring"] == 1 and abs(mid["off"] - 60) < 0.5
+                 and mid["icon"] == 0),
+                ("subiendo: fondo de la ficha mas oscuro",
+                 mid["bg"] != after["bg"]),
+                ("subiendo: enviar apagado, sin aviso, el texto se queda",
+                 mid["wait"] and mid["pe"] == "none" and notes1 == notes0
+                 and held == "mira"),
+                ("al terminar, enviar vuelve", not after["wait"]),
             ]
 
             # enviar: burbuja con el cuadrado y rutas al final del prompt

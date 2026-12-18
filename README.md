@@ -721,7 +721,8 @@ whoever has the token can fetch these files.
 
 Files go the other way too. **+ > Files** picks any files on the phone; each
 one uploads as soon as it is picked (`POST /api/upload`, raw body, up to 100
-MB) and shows as a card with its progress above the composer. They are saved
+MB) and shows as a card above the composer, with a ring that fills as it
+uploads. The send button stays off until every upload has finished. They are saved
 on the PC **outside the project**, in `~/.pi/agent/pi-remote-uploads/<project>/`,
 so the repository stays clean, under a safe name (a repeated name gets
 ` (2)`). On send, your message shows the files as square cards, and the
