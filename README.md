@@ -777,12 +777,12 @@ The settings menu has a **Model** card on its root and a **Functions** page
 of optional switches, each remembered per browser.
 
 - **Model** (settings root): pick the active model; the choice is remembered
-  for every new session. Selection only — the collection lives elsewhere.
+  for every new session. It only selects; the collection lives elsewhere.
 - **Models** (pi agent settings, next to Providers): the models themselves.
   Each row has a pencil to edit it and a bin to remove it from `models.json`,
   plus an add button at the top. The editor covers context window, max tokens,
-  whether the model accepts images — that last one matters when the server
-  behind it changes — and the **per-model reasoning level**, which outranks
+  whether the model accepts images (that last one matters when the server
+  behind it changes) and the **per-model reasoning level**, which outranks
   the global default in pi's resolution order (`modelThinkingLevels` in
   `settings.json`; "use global" clears it). The model id stays read-only: it
   is the key pi looks it up by. A **reasoning map** page translates pi's levels
@@ -810,7 +810,7 @@ of optional switches, each remembered per browser.
   Changes apply after a restart.
 - **Macros** (the `+` button next to the composer): pi's prompt templates,
   launched with one tap. Any markdown file under `~/.pi/agent/prompts/`, or
-  `.pi/prompts/` inside a project, becomes one — the file name is the macro,
+  `.pi/prompts/` inside a project, becomes one. The file name is the macro,
   and the frontmatter's `description` and `argument-hint` label it:
 
   ```markdown
@@ -841,7 +841,7 @@ of optional switches, each remembered per browser.
 - **Pi.dev packages** (under pi agent settings): the public package catalog.
   Search by name, filter by type (extension, skill, prompt) or show only
   what is installed, and sort by downloads, date or name. A package opens
-  its details — version, licence, size, the pi manifest, links — and its
+  its details (version, licence, size, the pi manifest, links) and its
   README. Install and remove go through `pi install` / `pi remove`, which
   own the files; the confirm button waits three seconds, since a package
   runs code on this machine, and changes apply on the next restart. The
@@ -859,7 +859,7 @@ of optional switches, each remembered per browser.
        alt="The pi.dev packages page: a search box, type filters, a sort button, and packages with their author, monthly downloads and an installed check">
 </p>
 
-- **Context** (next to Model): pi's compaction settings — auto compact, the
+- **Context** (next to Model): pi's compaction settings: auto compact, the
   reserve for the response, and how much recent context is kept verbatim.
   Both numbers are sliders bounded by the active model, because pi derives
   them from it: it compacts at `window - reserve`, and the summary gets
@@ -894,8 +894,8 @@ of optional switches, each remembered per browser.
   - **Show reasoning**: the agent's thinking as a collapsible "Thought for N
     seconds" block, closed by default.
   - **Response suggestions**: when a turn settles, the bridge makes one extra
-    request of its own to the model's endpoint — reasoning off, a couple of
-    hundred tokens — and shows three likely replies as plain lines under the
+    request of its own to the model's endpoint (reasoning off, a couple of
+    hundred tokens) and shows three likely replies as plain lines under the
     answer; a tap sends one. If the model returns fewer than three usable
     lines, the bridge asks again (up to five calls) until it has three. They are a transient aid: sending a message clears
     them, and they never come back from the session history. Nothing is added
