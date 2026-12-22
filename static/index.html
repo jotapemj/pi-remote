@@ -556,6 +556,11 @@ main{flex:1; overflow-y:auto; overflow-x:hidden; padding:16px var(--gut) 8px; po
 .said tbody td:first-child{color:var(--ink)}   /* la etiqueta de la fila, fuerte */
 .said table code{font-size:.96em}
 .cwrap{position:relative}
+/* dibujo del agente: lineas y texto en currentColor siguen al tema */
+.svgv{position:relative; margin:.6em 0; padding:14px 48px 14px 14px;
+  border:1px solid var(--rule); border-radius:12px; color:var(--ink)}
+.svgv svg{display:block; width:100%; height:auto; margin:0 auto;
+  font-family:var(--sans)}
 .cwrap pre{padding-right:48px}
 /* los dos iconos bajo cada respuesta del asistente */
 .msgacts{display:flex; gap:4px; margin:2px 0 0 -2px; align-items:center}
@@ -703,7 +708,7 @@ main{flex:1; overflow-y:auto; overflow-x:hidden; padding:16px var(--gut) 8px; po
 .think>summary:hover{color:var(--ink)}
 .think>summary .i{width:15px; height:15px; opacity:.85; flex:none}
 .think .tlabel{flex:1; min-width:0}
-/* mientras razona: brillo skeleton que barre el rotulo de izquierda a derecha */
+/* mientras razona: brillo skeleton que barre el rotulo (de derecha a izquierda) */
 .think .tlabel.shine{
   background:linear-gradient(90deg, var(--dim) 42%, var(--ink) 50%, var(--dim) 58%);
   background-size:250% 100%; background-position:100% 0;
@@ -712,6 +717,15 @@ main{flex:1; overflow-y:auto; overflow-x:hidden; padding:16px var(--gut) 8px; po
   animation:tshine 2.8s cubic-bezier(.45,0,.15,1) infinite;
 }
 @keyframes tshine{from{background-position:100% 0}to{background-position:0% 0}}
+/* pensando: el brillo va de derecha a izquierda (las herramientas, no) */
+.think .tlabel.shine, .ghead .gnow .shine.rev{animation-name:tshineR}
+@keyframes tshineR{from{background-position:0% 0}to{background-position:100% 0}}
+/* al final del razonamiento abierto: cierra sin subir */
+.tclose{display:grid; place-items:center; width:30px; height:30px; margin:0 0 8px;
+  padding:0; border:1px solid var(--rule); border-radius:8px; background:none;
+  color:var(--dim); cursor:pointer}
+.tclose:hover{color:var(--ink)}
+.tclose .i{width:16px; height:16px; transform:rotate(-90deg)}
 .think .tw{width:16px; height:16px; opacity:.7;
   transition:transform .2s ease}
 .think[open] .tw{transform:rotate(90deg)}
@@ -3925,11 +3939,11 @@ function inline(t){
 function block(src){
   return src.split(/\n{2,}/).map(chunk=>{
     const lines = chunk.split("\n").filter(l => l.trim() !== "");
-    let out = "", para = [], list = [], ol = false;
+    let out = "", para = [], list = [], ol = false, olStart = 1;
     const flushP = () => { if(para.length){ out += "<p>"+para.join("<br>")+"</p>"; para=[]; } };
     const flushL = () => { if(list.length){
-      const tag = ol ? "ol" : "ul";
-      out += `<${tag}>`+list.join("")+`</${tag}>`; list=[]; } };
+      const tag = ol ? "ol" : "ul", st = ol && olStart !== 1 ? ` start="${olStart}"` : "";
+      out += `<${tag}${st}>`+list.join("")+`</${tag}>`; list=[]; } };
     // parte una fila en celdas, respetando \| como barra literal
     const cells = l => l.trim().replace(/^\|/,"").replace(/\|$/,"")
       .split(/(?<!\\)\|/)              // | sin escapar separa
@@ -3962,6 +3976,7 @@ function block(src){
         const num = /^\s*\d/.test(l);
         if(list.length && num !== ol) flushL();
         ol = num; flushP();
+        if(!list.length) olStart = num ? parseInt(l.trim(), 10) : 1;
         list.push("<li>"+inline(l.replace(LIST,""))+"</li>"); }
       else { flushL(); para.push(inline(l)); }
     }
@@ -3989,15 +4004,123 @@ function tskel(){
         `<span class="skel" style="width:${w}%;--sy:${k * 26}px"></span>`).join("")
     + `</div>`;
 }
-// md del texto en vivo: la tabla que aun llega, en barras
+// md del texto en vivo: la tabla o el dibujo que aun llegan, en barras
 function mdLive(t, streaming){
+  const v = streaming ? openSvg(t) : -1;
+  if(v >= 0) return md(t.slice(0, v)) + tskel();
   const k = streaming ? openTable(t) : -1;
   return k < 0 ? md(t) : md(t.slice(0, k)) + tskel();
+}
+/* dibujos del agente (Visuales). Solo con el interruptor; apagado, el
+   bloque se ve como codigo. El svg pasa por lista blanca: fuera script,
+   style (pisaria la pagina), foreignObject, enlaces, on* y url() que no sea
+   #id; los id llevan prefijo para no chocar entre dibujos */
+const svgOn = () => !!(typeof state === "object" && state && state.visuals);
+const isSvgFence = (lang, body) => lang === "svg"
+  || (/^(xml|html)?$/.test(lang) && /^\s*<svg[\s>]/.test(body));
+/* el historial puede pintarse antes de saber state.visuals (snapshot,
+   sesion desde el disco): si cambia, se repintan las respuestas con bloques */
+let visualsPainted = false;
+function visualsSync(){
+  const on = svgOn();
+  if(on === visualsPainted) return;
+  visualsPainted = on;
+  nodes.forEach(el => {
+    const it = el.__item;
+    if(it && it.kind === "assistant" && !it.streaming && !it._sm
+       && (it.text || "").includes("```")) el.innerHTML = html(it);
+  });
+  placeActions();
+}
+function openSvg(t){
+  if(!svgOn()) return -1;
+  const ms = [...t.matchAll(/```/g)];
+  if(ms.length % 2 === 0) return -1;
+  const i = ms[ms.length - 1].index, m = /^```([\w+-]*)(\n?)([\s\S]*)/.exec(t.slice(i));
+  const lang = m[1].toLowerCase(), body = m[3].trimStart();
+  // "```s", "```sv": el lenguaje aun llega; si puede acabar en svg, barras ya
+  if(!m[2] && !body) return ["svg", "xml", "html"].some(x => x.startsWith(lang)) ? i : -1;
+  if(/^(xml|html)?$/.test(lang) && "<svg".startsWith(body)) return i;   // "<s", "<sv"
+  return isSvgFence(lang, body) ? i : -1;
+}
+const SVG_TAGS = new Set(["svg", "g", "defs", "title", "desc", "rect", "circle",
+  "ellipse", "line", "polyline", "polygon", "path", "text", "tspan", "marker",
+  "lineargradient", "radialgradient", "stop", "clippath", "mask", "pattern"]);
+const SVG_CACHE = new Map();
+let svgSeq = 0;
+/* el <style> del dibujo no entra en la pagina: cada regla se copia al style
+   en linea de lo que casa (orden del fichero; sin especificidad), y luego
+   pasa el mismo filtro que el resto de atributos */
+function svgInline(root, css){
+  let sheet;
+  try { sheet = new CSSStyleSheet(); sheet.replaceSync(css); } catch(_) { return; }
+  const add = new Map();
+  for(const r of sheet.cssRules){
+    if(!(r instanceof CSSStyleRule)) continue;
+    let els;
+    try { els = [...root.querySelectorAll(r.selectorText)];
+          if(root.matches(r.selectorText)) els.unshift(root); }
+    catch(_) { continue; }
+    els.forEach(el => add.set(el, (add.get(el) || "") + r.style.cssText + " "));
+  }
+  add.forEach((d, el) => el.setAttribute("style", d + (el.getAttribute("style") || "")));
+}
+function svgSafe(src){
+  if(SVG_CACHE.has(src)) return SVG_CACHE.get(src);
+  let out = null;
+  try {
+    const doc = new DOMParser().parseFromString(src, "image/svg+xml");
+    const root = doc.documentElement;
+    if(root && root.nodeName.toLowerCase() === "svg"
+       && !doc.getElementsByTagName("parsererror").length){
+      const pre = "v" + (++svgSeq) + "-";
+      const css = [...root.getElementsByTagName("style")]
+        .map(x => x.textContent).join("\n");
+      if(css) svgInline(root, css);
+      const walk = el => {
+        for(const c of [...el.children]){
+          if(!SVG_TAGS.has(c.nodeName.toLowerCase())) c.remove(); else walk(c);
+        }
+        for(const a of [...el.attributes]){
+          const n = a.name.toLowerCase(), v = a.value;
+          const urls = v.match(/url\(([^)]*)\)/gi) || [];
+          if(/^on/.test(n) || n === "href" || n === "xlink:href"
+             || /javascript:|@import|expression\(/i.test(v)
+             || urls.some(u => !/^url\(\s*['"]?#/.test(u)))
+            el.removeAttribute(a.name);
+          else if(n === "id") el.setAttribute("id", pre + v);
+          else if(urls.length)
+            el.setAttribute(a.name, v.replace(/url\(\s*(['"]?)#/g, "url($1#" + pre));
+        }
+      };
+      walk(root);
+      // tamano: escala por viewBox, nunca mas ancho que el dibujo original
+      const w = parseFloat(root.getAttribute("width")),
+            h = parseFloat(root.getAttribute("height"));
+      if(!root.getAttribute("viewBox") && w > 0 && h > 0)
+        root.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      const vb = (root.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
+      root.removeAttribute("width"); root.removeAttribute("height");
+      const rs = (root.getAttribute("style") || "")
+        .replace(/(^|;)\s*(max-)?(width|height)\s*:[^;]*/gi, "$1");
+      if(vb[2] > 0) root.setAttribute("style", rs + `;max-width:${Math.ceil(vb[2])}px`);
+      out = new XMLSerializer().serializeToString(root);
+    }
+  } catch(_) { out = null; }
+  if(SVG_CACHE.size > 60) SVG_CACHE.delete(SVG_CACHE.keys().next().value);
+  SVG_CACHE.set(src, out);
+  return out;
 }
 function md(src){
   const store = [];
   const held = String(src).replace(/```[\s\S]*?```|`[^`\n]+`/g, m => {
-    store.push(m.startsWith("```")
+    const f = /^```([\w+-]*)\n?([\s\S]*?)\n?```$/.exec(m);
+    const svg = f && svgOn() && isSvgFence(f[1].toLowerCase(), f[2])
+      ? svgSafe(f[2]) : null;
+    store.push(svg
+      ? `<div class="svgv">${svg}<code hidden>${esc(f[2])}</code>`
+        + `<button class="copyb" type="button" aria-label="copy">${ico("copy")}</button></div>`
+      : m.startsWith("```")
       ? `<div class="cwrap"><pre><code>`
         + esc(m.replace(/^```[\w+-]*\n?|```$/g,"").replace(/\n$/,""))
         + `</code></pre><button class="copyb" type="button"`
@@ -4007,8 +4130,8 @@ function md(src){
   });
   return block(esc(held))
     .replace(/\u0000(\d+)\u0000/g, (_,i) => store[i])
-    .replace(/<p>(<div class="cwrap">[\s\S]*?<\/div>)<\/p>/g, "$1")
-    .replace(/<br>(<div class="cwrap">)/g, "$1")
+    .replace(/<p>(<div class="(?:cwrap|svgv)">[\s\S]*?<\/div>)<\/p>/g, "$1")
+    .replace(/<br>(<div class="(?:cwrap|svgv)">)/g, "$1")
     .replace(/(<\/div>)<br>/g, "$1");
 }
 
@@ -4228,7 +4351,7 @@ function lastGap(h){
 function stepNow(it){
   if(it.kind === "thinking")
     return `${ico(it.streaming ? "thinkO" : "think")}<span class="${it.streaming
-      ? "shine" : ""}">${esc(it.streaming ? T("thinking")
+      ? "shine rev" : ""}">${esc(it.streaming ? T("thinking")
       : (it.secs != null ? thoughtLabel(it.secs) : T("reasoning")))}</span>`;
   const a = it.args || {};
   const g = Object.keys(a).length ? gist(a).replace(/\s+/g, " ") : "";
@@ -4342,6 +4465,45 @@ function wireSuggest(el){
   [...el.querySelectorAll(".sug")].forEach((b, i) => {
     b.onclick = () => { box.value = items[i]; submit(); };
   });
+}
+/* entrada: de arriba abajo con fundido en 420 ms; anclado abajo, el chat
+   de encima sube suave. Con las barras de carga ya en su sitio, solo fundido */
+function sugUnfold(turn, hadSkel){
+  const w = turn && turn.querySelector(".suggests");
+  if(!w || REDUCED) return;
+  if(hadSkel){ w.animate([{opacity: 0}, {opacity: 1}], {duration: 420, easing: "ease-out"}); return; }
+  const was = atBottom(), cs = getComputedStyle(w);
+  w.style.overflow = "hidden";
+  const a = w.animate([
+    {height: "0px", marginTop: "0px", marginBottom: "0px", opacity: 0},
+    {height: w.offsetHeight + "px", marginTop: cs.marginTop, marginBottom: cs.marginBottom, opacity: 1}],
+    {duration: 420, easing: "cubic-bezier(.32,.72,0,1)"});
+  const follow = () => { if(was) jumpTo(main.scrollHeight);
+                         if(a.playState === "running") requestAnimationFrame(follow); };
+  requestAnimationFrame(follow);
+  a.onfinish = () => { w.style.overflow = ""; if(was) jumpTo(main.scrollHeight); };
+}
+/* salida al enviar: se pliegan hacia arriba en 300 ms y, mientras, lo que
+   llega del puente espera (sugHold); luego entra de una vez. Asi primero se
+   van las sugerencias y despues aparece el mensaje */
+let sugHold = null;
+function sugFold(){
+  const ws_ = [...feed.querySelectorAll(".suggests")];
+  if(!ws_.length || REDUCED || sugHold){ ws_.forEach(el => el.remove()); return; }
+  sugHold = [];
+  ws_.forEach(w => {
+    const cs = getComputedStyle(w);
+    w.style.overflow = "hidden"; w.style.pointerEvents = "none";
+    w.animate([
+      {height: w.offsetHeight + "px", marginTop: cs.marginTop, marginBottom: cs.marginBottom, opacity: 1},
+      {height: "0px", marginTop: "0px", marginBottom: "0px", opacity: 0}],
+      {duration: 300, easing: "cubic-bezier(.32,.72,0,1)", fill: "forwards"});
+  });
+  setTimeout(() => {
+    ws_.forEach(el => el.remove());
+    const q = sugHold; sugHold = null;
+    q.forEach(e => { if(ws && ws.onmessage) ws.onmessage(e); });
+  }, 300);
 }
 function placeSuggests(last){
   if(!suggest) return;
@@ -4481,7 +4643,9 @@ function html(it){
       + `<summary>${ico(it.streaming ? "thinkO" : "think")}`
       + `<span class="tlabel${it.streaming ? " shine" : ""}">${esc(lab)}</span>`
       + `${ico("chevron", "tw")}</summary>`
-      + `<div class="tbody"><div class="tinn" data-body>${md(it.text || "")}</div></div></details>`;
+      + `<div class="tbody"><div class="tinn" data-body>${md(it.text || "")}</div>`
+      + `<button class="tclose" type="button" aria-label="${esc(T("hideThink"))}">`
+      + `${ico("chevron")}</button></div></details>`;
   }
   if(it.kind === "assistant")
     return `<div class="said${it.streaming ? " stream" : ""}" data-body>`
@@ -4755,6 +4919,9 @@ feed.addEventListener("click", e=>{
 });
 
 feed.addEventListener("click", e=>{
+  const c = e.target.closest(".tclose");
+  if(c){ const s = c.closest(".think").querySelector(":scope > summary");
+         if(s) s.click(); return; }
   const b = e.target.closest(".mact");
   if(!b) return;
   const turn = b.closest(".turn"), it = turn && turn.__item;
@@ -4771,6 +4938,53 @@ feed.addEventListener("click", e=>{
   });
 });
 
+/* copiar un dibujo: el fuente tal cual o un PNG transparente a 2x del
+   viewBox (lado max 2048) con currentColor = tinta del tema */
+function svgCopyMenu(b){
+  const v = b.parentNode, svg = v.querySelector("svg"), code = v.querySelector("code");
+  const done = ok => {
+    b.innerHTML = ico(ok ? "check" : "copy");
+    b.classList.toggle("done", ok);
+    if(!ok) note(T("copyFailed"));
+    setTimeout(()=>{ b.innerHTML = ico("copy"); b.classList.remove("done"); }, 1500);
+  };
+  menuModal(T("copySvg"), [
+    {label: T("svgCode"), icon: "codeXml",
+     run: () => copyText(code ? code.textContent : "").then(done)},
+    {label: T("svgImage"), icon: "image",
+     run: () => svgCopyPng(svg).then(done, () => done(false))},
+  ]);
+}
+function svgPng(svg){
+  return new Promise((res, rej) => {
+    const vb = (svg.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
+    let w = vb[2] > 0 ? vb[2] * 2 : svg.getBoundingClientRect().width * 2;
+    let h = vb[3] > 0 ? vb[3] * 2 : svg.getBoundingClientRect().height * 2;
+    const k = Math.min(1, 2048 / Math.max(w, h, 1));
+    w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+    const c = svg.cloneNode(true), cs = getComputedStyle(svg);
+    c.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    c.setAttribute("width", w); c.setAttribute("height", h);
+    c.setAttribute("style", (c.getAttribute("style") || "").replace(/max-width:[^;]*;?/g, "")
+      + `;color:${cs.color};font-family:${cs.fontFamily}`);
+    const img = new Image();
+    img.onload = () => {
+      const cv = document.createElement("canvas");
+      cv.width = w; cv.height = h;
+      cv.getContext("2d").drawImage(img, 0, 0, w, h);
+      cv.toBlob(bl => bl ? res(bl) : rej(new Error("png")), "image/png");
+    };
+    img.onerror = () => rej(new Error("svg"));
+    img.src = "data:image/svg+xml;charset=utf-8,"
+      + encodeURIComponent(new XMLSerializer().serializeToString(c));
+  });
+}
+async function svgCopyPng(svg){
+  if(!svg || !navigator.clipboard || !window.ClipboardItem) return false;
+  // la promesa va dentro del ClipboardItem: Safari exige el write en el gesto
+  await navigator.clipboard.write([new ClipboardItem({"image/png": svgPng(svg)})]);
+  return true;
+}
 async function copyText(text){
   try { await navigator.clipboard.writeText(text); return true; }
   catch(err){ return legacyCopy(text); }
@@ -4779,6 +4993,7 @@ async function copyText(text){
 feed.addEventListener("click", async e=>{
   const b = e.target.closest(".copyb");
   if(!b) return;
+  if(b.parentNode.classList.contains("svgv")) return svgCopyMenu(b);
   const code = b.parentNode.querySelector("code");
   const text = code ? code.textContent : "";
   let ok = false;
@@ -6625,6 +6840,16 @@ function applyPatch(id, it){
     setTimeout(()=>{ el.innerHTML = html(cur);
                      requestAnimationFrame(()=>el.classList.remove("fade")); },
                200);
+  } else if(cur.kind === "assistant" && cur._sm && revealing.has(el)){
+    // modo suave: el frente aun funde; al acabar pinta la burbuja final
+  } else if(cur.kind === "thinking" && cur._sm && revealing.has(el)){
+    // razonamiento fundiendo: solo cambia el rotulo, el cuerpo sigue
+    const sum = el.querySelector("details.think > summary"), t = document.createElement("template");
+    t.innerHTML = html(cur);
+    const ns = t.content.querySelector("summary");
+    if(sum && ns) sum.replaceWith(ns);
+    const g = el.closest(".toolgroup");
+    if(g) paintGroup(g);
   } else {
     const prevBlocks = cur._blockCount || 0;
     el.innerHTML = html(cur);
@@ -6790,6 +7015,7 @@ function connect(){
     const m = JSON.parse(e.data);
     clearTimeout(pongT);                 // cualquier mensaje prueba que vive
     if(m.type === "pong") return;
+    if(sugHold){ sugHold.push(e); return; }   // las sugerencias aun se pliegan
     if(m.type === "snapshot" && mergeSnapshot(m)){
       linkUp();
       // tras "cleared" (sesion nueva) el breathe esperaba 8 s a su tope
@@ -6811,6 +7037,7 @@ function connect(){
       const goEnd = firstSnap || wasDown;
       firstSnap = false;
       m.items.forEach(render); state = m.state;
+      visualsSync();                 // se pinto con el state viejo
       // reconectar a mitad de turno: si ya hubo salida tras el ultimo
       // mensaje propio, no hay prefill (sin esto quedaba "prefilling…")
       if(state.running){
@@ -6836,6 +7063,7 @@ function connect(){
     }
     else if(m.type === "item"){
       const bare = m.item.kind === "assistant" && chatBare();
+      const hadSkel = !!feed.querySelector(".suggests.sugskel");
       render(m.item);
       if(bare) paint();
       if(m.item.streaming) noteRate((m.item.text || "").length);
@@ -6853,6 +7081,7 @@ function connect(){
         // siempre al fondo absoluto, tras el layout (haya o no sugerencias)
         requestAnimationFrame(()=> jumpTo(main.scrollHeight));
       }
+      if(m.item.kind === "suggest") sugUnfold(nodes.get(m.item.id), hadSkel);
       if(m.item.kind === "tool") noteProduced();   // una tool ya es salida
       if(m.item.key === "compacted") coldTurn();    // tras compactar, reingesta
       if(m.item.key === "restarting") beginRestartOverlay();  // baja el telon
@@ -6877,6 +7106,10 @@ function connect(){
       if(motion === "smooth" && !REDUCED
          && el.__item.kind === "assistant" && el.__item.streaming){
         scheduleReveal(el);              // se revela de izquierda a derecha
+      } else if(motion === "smooth" && !REDUCED && el.__item.kind === "thinking"
+         && el.__item.streaming && (el.querySelector("details.think") || {}).open){
+        // razonamiento abierto: mismo motor; abierto a mitad, lo que habia de golpe
+        scheduleReveal(el, el.__item.text.length > (m.delta || "").length);
       } else if(motion === "block" && !REDUCED
          && el.__item.kind === "assistant" && el.__item.streaming){
         renderBlock(el);                 // parrafo a parrafo, oculta el en curso
@@ -6944,6 +7177,7 @@ function applyState(m){
   if(state.sessionName !== m.state.sessionName && state.cwd)
     delete sessCache[state.cwd];
   state = m.state;
+  visualsSync();
   if(!wasRunning && state.running){    // arranca turno: se espera prefill
     produced = false; turnStart = Date.now();
   }
@@ -7934,7 +8168,7 @@ function submit(){
   box.value = ""; closePalette(); slashToggle();
   // un turno nuevo: la tanda anterior ya no sirve, fuera del feed. El puente
   // manda el mismo aviso (suggest_clear) por si el envio vino de otra pestana
-  feed.querySelectorAll(".suggests").forEach(el => el.remove());
+  sugFold();
   clearThumbs();
   if(text.startsWith("/") && !imgs.length && !fkeys.length) return runLine(text);
   const cmd = {type:"prompt", message:text};
@@ -8023,7 +8257,7 @@ const STR = {
       compactQ:"Compact the context now?",
       compactB:"The conversation gets summarised. It cannot be undone.",
       clearqQ:"Drop the queued messages?",
-      restartQ:"Restart pi remote now?", restartNow:"Restart now", recommended:"Recommended", quizOther:"Something else", quizSkip:"Skip", quizSend:"Send", quizSkipped:"skipped", sendFile:"Send files", sendFileWarn:"This feature gives the agent instructions and a tool to send and show files in the conversation.", askUser:"Ask the user", askUserWarn:"The agent gets a tool to ask multiple-choice questions when a decision depends on a preference. Its description adds a few hundred tokens to every request. Applies after restarting pi remote.",
+      restartQ:"Restart pi remote now?", restartNow:"Restart now", recommended:"Recommended", quizOther:"Something else", quizSkip:"Skip", quizSend:"Send", quizSkipped:"skipped", sendFile:"Send files", sendFileWarn:"This feature gives the agent instructions and a tool to send and show files in the conversation.", visuals:"Visuals", visualsWarn:"The agent gets one line of instructions to draw layouts and diagrams as SVG, shown as drawings in the chat. It adds no tool. Applies after restarting pi remote.", hideThink:"Hide reasoning", copySvg:"Copy SVG", svgCode:"SVG code", svgImage:"Rendered image", askUser:"Ask the user", askUserWarn:"The agent gets a tool to ask multiple-choice questions when a decision depends on a preference. Its description adds a few hundred tokens to every request. Applies after restarting pi remote.",
       typeAnswer:"Type an answer", answered:"answered", askExpired:"closed without an answer", pkgMissing:"configured but not installed: pi loads nothing from it", instructions:"Instructions", notCreated:"not created", alsoLoaded:"Also loaded", editLbl:"Edit", deleteInstrQ:"Delete {name}?", deleteInstrB:"The file is deleted for good. Changes apply after restarting pi remote.", restartBusyQ:"The agent is busy", aggrAbort:"Aggressive abort", aggrAbortWarn:"When a stopped turn does not end within a few seconds, pi remote kills the processes started by the running tool. This frees an agent stuck on a hung or buggy tool that ignores the stop.", activate:"Activate", restartBusyB:"pi is still working on a turn. Wait for it to finish and restart then, or restart now: the turn and any command it started are cut off.", restartAnyway:"Restart anyway", waitLbl:"Wait", tools:"tool",
       fold:"collapse",
       thinking:"Thinking\u2026", thoughtFor:"Thought for {n} {u}",
@@ -8184,7 +8418,7 @@ const STR = {
       compactQ:"\u00bfCompactar el contexto ahora?",
       compactB:"La conversaci\u00f3n se resume. No se puede deshacer.",
       clearqQ:"\u00bfDescartar los mensajes en cola?",
-      restartQ:"\u00bfReiniciar pi remote ahora?", restartNow:"Reiniciar ahora", recommended:"Recomendado", quizOther:"Otra cosa", quizSkip:"Omitir", quizSend:"Enviar", quizSkipped:"omitida", sendFile:"Enviar ficheros", sendFileWarn:"Esta funci\u00f3n da instrucciones y una herramienta al agente para poder enviar y visualizar ficheros en la conversaci\u00f3n.", askUser:"Preguntar al usuario", askUserWarn:"El agente recibe una herramienta para hacer preguntas con opciones cuando una decisión depende de una preferencia. Su descripción añade unos cientos de tokens a cada petición. Se aplica al reiniciar pi remote.",
+      restartQ:"\u00bfReiniciar pi remote ahora?", restartNow:"Reiniciar ahora", recommended:"Recomendado", quizOther:"Otra cosa", quizSkip:"Omitir", quizSend:"Enviar", quizSkipped:"omitida", sendFile:"Enviar ficheros", sendFileWarn:"Esta funci\u00f3n da instrucciones y una herramienta al agente para poder enviar y visualizar ficheros en la conversaci\u00f3n.", visuals:"Visuales", visualsWarn:"El agente recibe una línea de instrucciones para dibujar esquemas y diagramas en SVG, que el chat muestra como dibujos. No añade ninguna herramienta. Se aplica al reiniciar pi remote.", hideThink:"Ocultar razonamiento", copySvg:"Copiar SVG", svgCode:"Código SVG", svgImage:"Imagen renderizada", askUser:"Preguntar al usuario", askUserWarn:"El agente recibe una herramienta para hacer preguntas con opciones cuando una decisión depende de una preferencia. Su descripción añade unos cientos de tokens a cada petición. Se aplica al reiniciar pi remote.",
       typeAnswer:"Escribir respuesta", answered:"respondido", askExpired:"cerrada sin respuesta", pkgMissing:"configurado pero no instalado: pi no carga nada de \u00e9l", instructions:"Instrucciones", notCreated:"no creado", alsoLoaded:"Tambi\u00e9n se cargan", editLbl:"Editar", deleteInstrQ:"\u00bfEliminar {name}?", deleteInstrB:"El fichero se borra definitivamente. Los cambios se aplican al reiniciar pi remote.", restartBusyQ:"El agente est\u00e1 ocupado", aggrAbort:"Abort agresivo", aggrAbortWarn:"Si un turno detenido no termina en unos segundos, pi remote mata los procesos que lanz\u00f3 la herramienta en curso. As\u00ed se libera un agente atascado en una herramienta colgada o con fallos que ignora la orden de parar.", activate:"Activar", restartBusyB:"pi sigue trabajando en un turno. Espera a que termine y reinicia entonces, o reinicia ya: el turno y cualquier comando que haya lanzado se cortan.", restartAnyway:"Reiniciar igualmente", waitLbl:"Esperar",
       tools:"herramienta", fold:"plegar", output:"salida", noOutput:"sin salida",
       command:"comando", pasted:"Texto pegado {n} líneas", prefilling:"prefilling",
@@ -8345,7 +8579,7 @@ const STR = {
       compactQ:"Kontext jetzt kompaktieren?",
       compactB:"Das Gespr\u00e4ch wird zusammengefasst. Das l\u00e4sst sich nicht r\u00fcckg\u00e4ngig machen.",
       clearqQ:"Nachrichten in der Warteschlange verwerfen?",
-      restartQ:"pi remote jetzt neu starten?", restartNow:"Jetzt neu starten", recommended:"Empfohlen", quizOther:"Etwas anderes", quizSkip:"Überspringen", quizSend:"Senden", quizSkipped:"übersprungen", sendFile:"Dateien senden", sendFileWarn:"Diese Funktion gibt dem Agenten Anweisungen und ein Werkzeug, um Dateien im Gespr\u00e4ch zu senden und anzuzeigen.", askUser:"Nutzer fragen", askUserWarn:"Der Agent erhält ein Werkzeug, um Auswahlfragen zu stellen, wenn eine Entscheidung von einer Vorliebe abhängt. Seine Beschreibung fügt jeder Anfrage einige hundert Tokens hinzu. Wird nach dem Neustart von pi remote wirksam.",
+      restartQ:"pi remote jetzt neu starten?", restartNow:"Jetzt neu starten", recommended:"Empfohlen", quizOther:"Etwas anderes", quizSkip:"Überspringen", quizSend:"Senden", quizSkipped:"übersprungen", sendFile:"Dateien senden", sendFileWarn:"Diese Funktion gibt dem Agenten Anweisungen und ein Werkzeug, um Dateien im Gespr\u00e4ch zu senden und anzuzeigen.", visuals:"Grafiken", visualsWarn:"Der Agent erhält eine Zeile Anweisungen, um Schemata und Diagramme als SVG zu zeichnen, die der Chat als Grafik zeigt. Es kommt kein Werkzeug hinzu. Wird nach dem Neustart von pi remote wirksam.", hideThink:"Überlegung ausblenden", copySvg:"SVG kopieren", svgCode:"SVG-Code", svgImage:"Gerendertes Bild", askUser:"Nutzer fragen", askUserWarn:"Der Agent erhält ein Werkzeug, um Auswahlfragen zu stellen, wenn eine Entscheidung von einer Vorliebe abhängt. Seine Beschreibung fügt jeder Anfrage einige hundert Tokens hinzu. Wird nach dem Neustart von pi remote wirksam.",
       typeAnswer:"Antwort eingeben", answered:"beantwortet", askExpired:"ohne Antwort geschlossen", pkgMissing:"konfiguriert, aber nicht installiert: pi l\u00e4dt nichts daraus", instructions:"Anweisungen", notCreated:"nicht erstellt", alsoLoaded:"Ebenfalls geladen", editLbl:"Bearbeiten", deleteInstrQ:"{name} l\u00f6schen?", deleteInstrB:"Die Datei wird endg\u00fcltig gel\u00f6scht. \u00c4nderungen gelten nach dem Neustart von pi remote.", restartBusyQ:"Der Agent ist besch\u00e4ftigt", aggrAbort:"Aggressiver Abbruch", aggrAbortWarn:"Wenn ein gestoppter Vorgang nicht innerhalb weniger Sekunden endet, beendet pi remote die Prozesse, die das laufende Werkzeug gestartet hat. So wird ein Agent frei, der an einem h\u00e4ngenden oder fehlerhaften Werkzeug festh\u00e4ngt, das das Stoppen ignoriert.", activate:"Aktivieren", restartBusyB:"pi arbeitet noch an einem Vorgang. Warte, bis er fertig ist, und starte dann neu, oder starte jetzt neu: der Vorgang und alle gestarteten Befehle werden abgebrochen.", restartAnyway:"Trotzdem neu starten", waitLbl:"Warten",
       tools:"Werkzeug", fold:"einklappen", output:"Ausgabe",
       noOutput:"keine Ausgabe", command:"Befehl",
@@ -8507,7 +8741,7 @@ const STR = {
       compactQ:"Compacter le contexte maintenant ?",
       compactB:"La conversation sera r\u00e9sum\u00e9e. Irr\u00e9versible.",
       clearqQ:"Vider les messages en file d'attente ?",
-      restartQ:"Red\u00e9marrer pi remote maintenant ?", restartNow:"Redémarrer maintenant", recommended:"Recommandé", quizOther:"Autre chose", quizSkip:"Passer", quizSend:"Envoyer", quizSkipped:"passée", sendFile:"Envoyer des fichiers", sendFileWarn:"Cette fonction donne \u00e0 l\u2019agent des instructions et un outil pour envoyer et afficher des fichiers dans la conversation.", askUser:"Interroger l’utilisateur", askUserWarn:"L’agent reçoit un outil pour poser des questions à choix lorsqu’une décision dépend d’une préférence. Sa description ajoute quelques centaines de tokens à chaque requête. S’applique au redémarrage de pi remote.",
+      restartQ:"Red\u00e9marrer pi remote maintenant ?", restartNow:"Redémarrer maintenant", recommended:"Recommandé", quizOther:"Autre chose", quizSkip:"Passer", quizSend:"Envoyer", quizSkipped:"passée", sendFile:"Envoyer des fichiers", sendFileWarn:"Cette fonction donne \u00e0 l\u2019agent des instructions et un outil pour envoyer et afficher des fichiers dans la conversation.", visuals:"Visuels", visualsWarn:"L’agent reçoit une ligne d’instructions pour dessiner schémas et diagrammes en SVG, affichés comme dessins dans la conversation. Aucun outil n’est ajouté. S’applique au redémarrage de pi remote.", hideThink:"Masquer le raisonnement", copySvg:"Copier le SVG", svgCode:"Code SVG", svgImage:"Image rendue", askUser:"Interroger l’utilisateur", askUserWarn:"L’agent reçoit un outil pour poser des questions à choix lorsqu’une décision dépend d’une préférence. Sa description ajoute quelques centaines de tokens à chaque requête. S’applique au redémarrage de pi remote.",
       typeAnswer:"Saisir une r\u00e9ponse", answered:"r\u00e9pondu", askExpired:"ferm\u00e9e sans r\u00e9ponse", pkgMissing:"configur\u00e9 mais non install\u00e9 : pi n\u2019en charge rien", instructions:"Instructions", notCreated:"non cr\u00e9\u00e9", alsoLoaded:"\u00c9galement charg\u00e9s", editLbl:"Modifier", deleteInstrQ:"Supprimer {name} ?", deleteInstrB:"Le fichier est supprim\u00e9 d\u00e9finitivement. Les modifications s\u2019appliquent au red\u00e9marrage de pi remote.", restartBusyQ:"L\u2019agent est occup\u00e9", aggrAbort:"Arr\u00eat agressif", aggrAbortWarn:"Si un tour arr\u00eat\u00e9 ne se termine pas en quelques secondes, pi remote tue les processus lanc\u00e9s par l\u2019outil en cours. Cela lib\u00e8re un agent bloqu\u00e9 sur un outil fig\u00e9 ou d\u00e9faillant qui ignore l\u2019arr\u00eat.", activate:"Activer", restartBusyB:"pi travaille encore sur un tour. Attendez qu\u2019il se termine pour red\u00e9marrer, ou red\u00e9marrez maintenant : le tour et les commandes lanc\u00e9es sont interrompus.", restartAnyway:"Red\u00e9marrer quand m\u00eame", waitLbl:"Attendre",
       tools:"Outil", fold:"replier", output:"sortie",
       noOutput:"aucune sortie", command:"commande",
@@ -8668,7 +8902,7 @@ const STR = {
       compactQ:"Compactar o contexto agora?",
       compactB:"A conversa ser\u00e1 resumida. N\u00e3o se desfaz.",
       clearqQ:"Descartar as mensagens na fila?",
-      restartQ:"Reiniciar o pi remote agora?", restartNow:"Reiniciar agora", recommended:"Recomendado", quizOther:"Outra coisa", quizSkip:"Omitir", quizSend:"Enviar", quizSkipped:"omitida", sendFile:"Enviar ficheiros", sendFileWarn:"Esta fun\u00e7\u00e3o d\u00e1 ao agente instru\u00e7\u00f5es e uma ferramenta para enviar e visualizar ficheiros na conversa.", askUser:"Perguntar ao utilizador", askUserWarn:"O agente recebe uma ferramenta para fazer perguntas com opções quando uma decisão depende de uma preferência. A sua descrição acrescenta algumas centenas de tokens a cada pedido. Aplica-se ao reiniciar o pi remote.",
+      restartQ:"Reiniciar o pi remote agora?", restartNow:"Reiniciar agora", recommended:"Recomendado", quizOther:"Outra coisa", quizSkip:"Omitir", quizSend:"Enviar", quizSkipped:"omitida", sendFile:"Enviar ficheiros", sendFileWarn:"Esta fun\u00e7\u00e3o d\u00e1 ao agente instru\u00e7\u00f5es e uma ferramenta para enviar e visualizar ficheiros na conversa.", visuals:"Visuais", visualsWarn:"O agente recebe uma linha de instruções para desenhar esquemas e diagramas em SVG, que a conversa mostra como desenhos. Não acrescenta nenhuma ferramenta. Aplica-se ao reiniciar o pi remote.", hideThink:"Ocultar raciocínio", copySvg:"Copiar SVG", svgCode:"Código SVG", svgImage:"Imagem renderizada", askUser:"Perguntar ao utilizador", askUserWarn:"O agente recebe uma ferramenta para fazer perguntas com opções quando uma decisão depende de uma preferência. A sua descrição acrescenta algumas centenas de tokens a cada pedido. Aplica-se ao reiniciar o pi remote.",
       typeAnswer:"Digite a resposta", answered:"respondido", askExpired:"fechada sem resposta", pkgMissing:"configurado mas n\u00e3o instalado: o pi n\u00e3o carrega nada dele", instructions:"Instru\u00e7\u00f5es", notCreated:"n\u00e3o criado", alsoLoaded:"Tamb\u00e9m carregados", editLbl:"Editar", deleteInstrQ:"Eliminar {name}?", deleteInstrB:"O ficheiro \u00e9 apagado definitivamente. As altera\u00e7\u00f5es aplicam-se ao reiniciar o pi remote.", restartBusyQ:"O agente est\u00e1 ocupado", aggrAbort:"Abortar agressivo", aggrAbortWarn:"Se um turno parado n\u00e3o terminar em poucos segundos, o pi remote mata os processos lan\u00e7ados pela ferramenta em curso. Assim liberta um agente preso numa ferramenta bloqueada ou com falhas que ignora a ordem de parar.", activate:"Ativar", restartBusyB:"O pi ainda est\u00e1 a trabalhar num turno. Espere que termine e reinicie depois, ou reinicie j\u00e1: o turno e os comandos que lan\u00e7ou s\u00e3o interrompidos.", restartAnyway:"Reiniciar mesmo assim", waitLbl:"Esperar",
       tools:"Ferramenta", fold:"recolher", output:"sa\u00edda",
       noOutput:"sem sa\u00edda", command:"comando",
@@ -8824,7 +9058,7 @@ const STR = {
       compactQ:"现在压缩上下文？",
       compactB:"对话将被摘要化。不可撤销。",
       clearqQ:"丢弃排队中的消息？",
-      restartQ:"现在重启 pi remote？", restartNow:"立即重启", recommended:"推荐", quizOther:"其他", quizSkip:"跳过", quizSend:"发送", quizSkipped:"已跳过", sendFile:"\u53d1\u9001\u6587\u4ef6", sendFileWarn:"\u6b64\u529f\u80fd\u4e3a\u4ee3\u7406\u63d0\u4f9b\u6307\u4ee4\u548c\u5de5\u5177\uff0c\u4ee5\u4fbf\u5728\u5bf9\u8bdd\u4e2d\u53d1\u9001\u548c\u67e5\u770b\u6587\u4ef6\u3002", askUser:"询问用户", askUserWarn:"代理将获得一个工具，在决策取决于偏好时提出选择题。其描述会为每次请求增加几百个 token。重启 pi remote 后生效。",
+      restartQ:"现在重启 pi remote？", restartNow:"立即重启", recommended:"推荐", quizOther:"其他", quizSkip:"跳过", quizSend:"发送", quizSkipped:"已跳过", sendFile:"\u53d1\u9001\u6587\u4ef6", sendFileWarn:"\u6b64\u529f\u80fd\u4e3a\u4ee3\u7406\u63d0\u4f9b\u6307\u4ee4\u548c\u5de5\u5177\uff0c\u4ee5\u4fbf\u5728\u5bf9\u8bdd\u4e2d\u53d1\u9001\u548c\u67e5\u770b\u6587\u4ef6\u3002", visuals:"可视化", visualsWarn:"代理会获得一行指令，用 SVG 绘制示意图和图表，并在对话中显示为图形。不会添加任何工具。重启 pi remote 后生效。", hideThink:"隐藏推理", copySvg:"复制 SVG", svgCode:"SVG 代码", svgImage:"渲染图像", askUser:"询问用户", askUserWarn:"代理将获得一个工具，在决策取决于偏好时提出选择题。其描述会为每次请求增加几百个 token。重启 pi remote 后生效。",
       typeAnswer:"输入回答", answered:"已回答", askExpired:"未回答，已关闭", pkgMissing:"已配置但未安装：pi 不会加载其中任何内容", instructions:"指令", notCreated:"未创建", alsoLoaded:"同时加载", editLbl:"编辑", deleteInstrQ:"删除 {name}？", deleteInstrB:"文件将被永久删除。更改将在重启 pi remote 后生效。", restartBusyQ:"代理正忙", aggrAbort:"强制中止", aggrAbortWarn:"停止某轮后若几秒内仍未结束，pi remote 会结束当前工具启动的进程。这样可以解放卡在无响应或有缺陷、忽略停止指令的工具上的代理。", activate:"启用", restartBusyB:"pi 仍在处理当前轮次。可以等待其结束后再重启，也可以立即重启：当前轮次及其启动的命令都会被中断。", restartAnyway:"仍然重启", waitLbl:"等待",
       tools:"工具", fold:"收起", output:"输出",
       noOutput:"无输出", command:"命令",
@@ -9611,7 +9845,6 @@ applyMotion();
    (textContent completo); solo se gradua la opacidad de la cola aun no
    revelada, con una frontera que persigue el final suavizada -> smooth. */
 const REDUCED = matchMedia("(prefers-reduced-motion:reduce)").matches;
-const REVEAL_FADE = 9;                  // ancho del degradado, en caracteres
 const revealing = new Set();
 let revealRAF = 0;
 
@@ -9664,64 +9897,195 @@ function splitHints(t, streaming){
 function visibleText(t, streaming){ return splitHints(t, streaming).visible; }
 function parseHints(t, streaming){ return splitHints(t, streaming).hints; }
 
-function scheduleReveal(el){
+/* Modo suave (port del de Android). Un frente (en caracteres) recorre el
+   texto ya recibido a velocidad continua: lo de delante no se ve, los SM_FADE
+   de detras suben de 0 a 1, el resto al 100 %. La velocidad sigue al ritmo
+   de llegada (EMA ~0,6 s) unos 0,25 s por detras; al acabar el turno alcanza
+   en ~0,3 s y sigue hasta que las ultimas letras terminan de fundir. El
+   estado vive en el item (it._sm): reempezar en cada delta daba tirones */
+const SM_FADE = 24;
+const SM_TEXT = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE"]);
+function scheduleReveal(el, full){
+  const it = el.__item;
+  if(it && !it._sm)       // full: lo ya escrito sale de golpe (razonamiento abierto tarde)
+    it._sm = {front: full ? null : 0, speed: 0, rate: 0, lastLen: 0, t: 0, h: null,
+              vis: null, tpl: null, total: 0, skelEnd: false, over: null};
   revealing.add(el);
   if(!revealRAF) revealRAF = requestAnimationFrame(revealTick);
 }
-function revealTick(){
+/* el frente cuenta lo que se ve, no el texto en bruto: el codigo de un svg o
+   una tabla que aun llega (barras) y el dibujo valen 1. Contar el bruto
+   repartia el exceso hacia atras y el parrafo previo se ocultaba en bucle */
+function smSize(b){
+  if(b.classList.contains("tskel") || b.classList.contains("svgv")) return 1;
+  if(b.nodeName === "LI") return b.textContent.length + 1;
+  if(b.nodeName === "UL" || b.nodeName === "OL")
+    return [...b.children].reduce((n, x) => n + smSize(x), 0);
+  return b.textContent.length;
+}
+function smTpl(s, src, think){
+  if(s.vis === src) return;
+  s.vis = src;
+  s.tpl = document.createElement("template");
+  s.tpl.innerHTML = think ? md(src) : mdLive(src, true);
+  const kids = [...s.tpl.content.children];
+  s.total = kids.reduce((n, b) => n + smSize(b), 0);
+  s.skelEnd = !!kids.length && kids[kids.length - 1].classList.contains("tskel");
+}
+function revealTick(now){
   revealRAF = 0;
-  const was = atBottom();
+  // solo se baja si el contenido crecio: el bucle sigue vivo sin texto nuevo
+  // y, si no, no deja subir (el scroll suave aun cae a < 90 px del fondo)
+  const was = atBottom(), h0 = main.scrollHeight;
   let more = false;
   revealing.forEach(el => {
-    const it = el.__item;
-    if(!it || it.kind !== "assistant" || !it.streaming){
-      revealing.delete(el); return;
+    const it = el.__item, s = it && it._sm, think = !!it && it.kind === "thinking";
+    if(!s || !(think || it.kind === "assistant") || !el.isConnected){
+      revealing.delete(el); if(it) it._sm = null; return;
     }
-    const vis = visibleText(it.text || "", true);
-    const len = vis.length;
-    if(it._front == null) it._front = 0;
-    if(it._front < len)                 // persigue el final con suavizado
-      it._front = Math.min(len, it._front + Math.max(0.8,
-        (len - it._front) * 0.22));
-    paintSaid(el, vis, it._front);
-    if(it._front < len) more = true;
-    else revealing.delete(el);
+    // razonamiento plegado: nada que fundir; al abrir arranca en lo que hay
+    if(think && !(el.querySelector("details.think") || {}).open){ smoothDone(el); return; }
+    smTpl(s, think ? it.text || "" : visibleText(it.text || "", true), think);
+    const len = s.total;
+    const dt = Math.min(1 / 15, Math.max(1 / 240, s.t ? (now - s.t) / 1000 : 1 / 60));
+    s.t = now;
+    if(s.front == null){ s.front = len; s.lastLen = len; }
+    // las barras se resolvieron: lo que el frente adelanto sobre ellas no era texto
+    if(!s.skelEnd && s.over != null){ s.front = Math.min(s.front, s.over); s.over = null; }
+    const got = Math.max(0, len - s.lastLen);
+    s.lastLen = len;
+    if(it.streaming) s.rate += (got / dt - s.rate) * (1 - Math.exp(-dt / 0.6));
+    const r = Math.max(s.rate, 40), gap = len - s.front;
+    const target = it.streaming ? r + (gap - r * 0.25) / 0.35 : Math.max(r, gap / 0.3);
+    s.speed += (Math.max(target, 30) - s.speed) * (1 - Math.exp(-dt / 0.15));
+    // con barras al final no llega texto: el parrafo previo termina de fundir
+    if(it.streaming && s.skelEnd) s.over = len;
+    const cap = it.streaming && !s.skelEnd ? len : len + SM_FADE;
+    s.front = Math.max(s.front, Math.min(cap, s.front + Math.max(s.speed, 30) * dt));
+    if(!it.streaming && s.front >= len + SM_FADE){ smoothDone(el); return; }
+    paintSmooth(el, s, dt, think);
+    more = true;
   });
-  keepDown(was);
+  keepDown(was && main.scrollHeight !== h0);
   if(more) revealRAF = requestAnimationFrame(revealTick);
 }
-
-/* pinta el .said con el texto completo y funde la cola no revelada */
-function paintSaid(el, full, front){
-  el.innerHTML = `<div class="said stream" data-body></div>`;
-  const body = el.firstChild;
-  body.innerHTML = md(full);
-  const pending = full.length - front;
-  if(pending > 0.01) fadeTail(body, pending);
-}
-
-/* grada la opacidad de la cola del ultimo nodo de texto: los caracteres
-   pasada la frontera se ocultan y los REVEAL_FADE previos suben de 0 a 1 */
-function fadeTail(root, pending){
-  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  let last = null, n;
-  while(n = w.nextNode()) last = n;
-  if(!last) return;
-  const t = last.nodeValue, L = t.length;
-  const front = L - pending;                       // frontera en este nodo
-  const start = Math.max(0, Math.floor(front - REVEAL_FADE));
-  if(start >= L) return;
-  const frag = document.createDocumentFragment();
-  const head = t.slice(0, start);
-  if(head) frag.appendChild(document.createTextNode(head));
-  for(let i = start; i < L; i++){
-    const o = Math.max(0, Math.min(1, (front - i) / REVEAL_FADE));
-    const s = document.createElement("span");
-    s.className = "rv"; s.style.opacity = o.toFixed(3);
-    s.textContent = t[i];
-    frag.appendChild(s);
+// fin del revelado: la burbuja de siempre (acciones, stats, play)
+function smoothDone(el){
+  revealing.delete(el);
+  const it = el.__item;
+  if(it) it._sm = null;
+  if(it && it.kind === "thinking"){
+    // acabado: como su patch en los otros modos; si no, el desplegable no se toca
+    if(!it.streaming){
+      el.innerHTML = html(it);
+      const g = el.closest(".toolgroup");
+      if(g) paintGroup(g);
+      return;
+    }
+    const body = el.querySelector(".tinn");
+    if(body) body.innerHTML = md(it.text || "");
+    return;
   }
-  last.parentNode.replaceChild(frag, last);
+  el.style.height = ""; el.style.overflow = "";
+  el.innerHTML = html(it);
+  placeActions();
+}
+function paintSmooth(el, s, dt, think){
+  // nada se mueve (el modelo calla sin cerrar el turno): ni se repinta
+  if(s.pv === s.vis && s.pf === s.front && s.still) return;
+  s.pf = s.front; s.pv = s.vis;
+  let body;
+  if(think) body = el.querySelector(".tinn");
+  else {
+    // acciones y sugerencias (placeActions) pueden colgar ya detras: se quedan
+    body = el.querySelector(":scope > [data-body]");
+    if(!body){
+      el.innerHTML = `<div class="said stream" data-body></div>`;
+      body = el.firstChild;
+    }
+  }
+  if(!body) return;
+  // el markdown se parsea una vez por texto (smTpl); cada frame se clona
+  body.replaceChildren(s.tpl.content.cloneNode(true));
+  smoothShare([...body.children], s.total - s.front, smoothBlock);
+  if(think){ s.still = true; return; }   // su caja ya anima al abrir y cerrar
+  // altura con muelle: una linea nueva no empuja de golpe lo de encima
+  const last = el.lastElementChild;
+  const nat = last === body ? body.offsetHeight
+    : last.getBoundingClientRect().bottom - el.getBoundingClientRect().top
+      + (parseFloat(getComputedStyle(last).marginBottom) || 0);
+  s.h = s.h == null ? nat : s.h + (nat - s.h) * (1 - Math.exp(-dt / 0.09));
+  if(Math.abs(nat - s.h) < 0.5) s.h = nat;
+  s.still = s.h === nat;
+  el.style.overflow = "clip";
+  el.style.height = s.h + "px";
+}
+/* reparte lo que falta por revelar (tail) hacia atras: del ultimo bloque al
+   primero; share < 0 = el frente ya paso ese bloque. size = chars visibles */
+function smoothShare(blocks, tail, apply){
+  let after = 0;
+  for(let i = blocks.length - 1; i >= 0; i--){
+    const b = blocks[i], size = smSize(b);
+    apply(b, Math.min(tail - after, size), size);
+    after += size;
+  }
+}
+function smoothBlock(b, share, size){
+  if(share <= -SM_FADE) return;                          // ya revelado
+  // barras: salen cuando el frente acaba el parrafo previo
+  if(b.classList.contains("tskel")){ if(share >= size) b.style.display = "none"; return; }
+  if(b.nodeName === "UL" || b.nodeName === "OL"){
+    // cada item con su parte; la vineta sale con su primera letra
+    smoothShare([...b.children].filter(x => x.nodeName === "LI"), share, smoothBlock);
+    return;
+  }
+  if(share >= size){ b.style.display = "none"; return; } // aun no llega
+  if(SM_TEXT.has(b.nodeName) || b.nodeName === "LI") return smoothChars(b, size - share);
+  // codigo, tablas, dibujos: el bloque entero (el dibujo vale 1: fundido corto)
+  b.style.opacity = Math.max(0, Math.min(1, 1 - (share + SM_FADE) / (size + SM_FADE))).toFixed(3);
+}
+/* alfa por caracter segun su distancia al frente f (local al bloque),
+   en 32 pasos: un span por tramo de igual alfa */
+function smoothChars(b, f){
+  const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  for(let n; n = w.nextNode();) nodes.push(n);
+  let pos = 0;
+  for(const n of nodes){
+    const t = n.nodeValue, a0 = pos;
+    pos += t.length;
+    if(pos <= f - SM_FADE) continue;                     // entero a la vista
+    const code = n.parentNode.nodeName === "CODE" && !n.parentNode.closest("pre")
+      ? n.parentNode : null;
+    if(code) smoothCode(code, a0, t.length, f);
+    const frag = document.createDocumentFragment();
+    let run = "", qa = -1;
+    const flush = () => {
+      if(!run) return;
+      if(qa >= 1) frag.appendChild(document.createTextNode(run));
+      else {
+        const sp = document.createElement("span");
+        sp.className = "rv"; sp.style.opacity = qa.toFixed(3);
+        sp.textContent = run; frag.appendChild(sp);
+      }
+      run = "";
+    };
+    for(let i = 0; i < t.length; i++){
+      const q = Math.round(Math.max(0, Math.min(1, (f - a0 - i) / SM_FADE)) * 32) / 32;
+      if(q !== qa){ flush(); qa = q; }
+      run += t[i];
+    }
+    flush();
+    n.parentNode.replaceChild(frag, n);
+  }
+}
+// el recuadro del codigo en linea solo llega hasta el frente
+function smoothCode(code, a0, n, f){
+  const k = Math.max(0, Math.min(1, (f - a0) / Math.max(1, n)));
+  if(k >= 1) return;
+  if(k <= 0){ code.style.background = "transparent"; return; }
+  const bg = getComputedStyle(code).backgroundColor, p = (k * 100).toFixed(1) + "%";
+  code.style.background = `linear-gradient(90deg, ${bg} ${p}, transparent ${p})`;
 }
 
 /* Modo "block": el texto no se muestra hasta que el parrafo esta completo
@@ -9735,12 +10099,15 @@ function renderBlock(el){
   if(!it) return;
   const text = it.text || "";
   const i = text.lastIndexOf("\n\n");
-  const commit = i < 0 ? "" : text.slice(0, i);     // parrafos completos
+  let commit = i < 0 ? "" : text.slice(0, i);       // parrafos completos
+  // un svg abierto lleva lineas en blanco: hasta que cierra, barras
+  const v = it.streaming ? openSvg(text) : -1;
+  if(v >= 0 && commit.length > v) commit = text.slice(0, v).replace(/\s+$/, "");
   let body = el.querySelector("[data-body]");
   if(!body){ el.innerHTML = html(it); body = el.querySelector("[data-body]"); }
   if(!body) return;
   body.innerHTML = (commit ? md(visibleText(commit, true)) : "")
-    + (it.streaming && openTable(text) >= 0 ? tskel() : "");
+    + (v >= 0 || (it.streaming && openTable(text) >= 0) ? tskel() : "");
   typeBlocks(el, it._blockCount || 0);
 }
 function fadeNewBlocks(el, from){ typeBlocks(el, from || 0); }
@@ -10799,6 +11166,26 @@ function paintSheet(page){
         {ok: on ? T("activate") : T("confirm"), plain: true, restart: true});
     };
     body.appendChild(sfcard);
+
+    // visuales: una linea en el prompt (sin herramienta) y el chat pinta
+    // los bloques ```svg; como send_file, aplica al reiniciar
+    const vcard = document.createElement("div");
+    vcard.className = "fcard";
+    vcard.innerHTML = `<div class="frow"><div class="ftext">`
+      + `<div class="flbl">${esc(T("visuals"))}</div></div>`
+      + `<button class="sw" role="switch" aria-label="${esc(T("visuals"))}"`
+      + ` aria-checked="${!!state.visuals}"><span class="knob"></span></button>`;
+    const vsw = vcard.querySelector(".sw");
+    vsw.id = "visualsSw";
+    vsw.onclick = () => {
+      const on = vsw.getAttribute("aria-checked") !== "true";
+      openModal(T("visuals"),
+        "<p>" + esc(on ? T("visualsWarn") : T("applyRestart")) + "</p>",
+        () => { vsw.setAttribute("aria-checked", String(on));
+                send({type:"visuals_set", on}); },
+        {ok: on ? T("activate") : T("confirm"), plain: true, restart: true});
+    };
+    body.appendChild(vcard);
 
     // tareas en segundo plano: apagado, basico (bg_run y compania) o
     // avanzado (ademas bg_watch). Aplica al reiniciar; al encender se mira

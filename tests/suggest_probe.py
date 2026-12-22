@@ -182,6 +182,7 @@ async def phase_with_endpoint(p, js, checks, proj, log):
                    and ring["dead"] is True))
     got = await until(js, "document.querySelectorAll"
                          "('.suggests.src .sug').length === 3", 10)
+    await asyncio.sleep(0.5)       # entran con un fundido de 420 ms
     rows = await js("[...document.querySelectorAll"
                     "('.suggests.src .sug .stext')].map(e => e.textContent)")
     look = await js("(() => {"

@@ -719,6 +719,19 @@ Only audio, video, PDF and raster images are served inline; every other type
 that was moved or deleted shows struck through. Like the rest of the bridge,
 whoever has the token can fetch these files.
 
+The agent can also draw. With *Visuals* on in Functions (off by default),
+a layout, diagram or schematic comes back as a fenced ```` ```svg ```` block and
+the chat shows it as a drawing. Its copy button offers the SVG source or a
+PNG at twice the drawing's size, in the theme's ink. Lines and
+text in `currentColor` follow the light or dark theme. The SVG goes through
+an allow list first, so scripts, `<foreignObject>`, links, event attributes
+and any `url()` that is not a local `#id` are removed, and ids get a prefix
+so two drawings never clash. A `<style>` inside the drawing never reaches the
+page: each of its rules is copied into the inline style of the elements it
+matches, and goes through the same filter. A block that does not parse stays as
+code, and one still arriving shows as skeleton bars. With the switch off,
+SVG blocks are plain code, as before.
+
 Files go the other way too. **+ > Files** picks any files on the phone; each
 one uploads as soon as it is picked (`POST /api/upload`, raw body, up to 100
 MB) and shows as a card above the composer, with a ring that fills as it
@@ -945,6 +958,13 @@ of optional switches, each remembered per browser.
     only while this is on; off by default. The tool's description adds a
     little over a hundred tokens to every request. Stored by the bridge
     (`sendFile` in `state.json`); applies after a restart.
+  - **Visuals** adds one line to the system prompt, asking for a fenced
+    `svg` block when a drawing explains better than words, and the chat
+    paints those blocks (see *The transcript*). It registers no tool: pi
+    remote's extension (`extensions/visuals.ts`) only appends a prompt
+    guideline, which pi patches in place, so the cached prompt prefix stays
+    valid. It is the only switch that also applies to chats. Stored by the
+    bridge (`visuals` in `state.json`); applies after a restart.
   - **Background tasks** (*Off*, *Basic* or *Advanced*): the agent can start a long command (a build, the
     test suite, flashing a board) without waiting for it, keep working or
     answer you meanwhile, and gets a message when it ends, which starts a turn
@@ -1006,9 +1026,10 @@ of optional switches, each remembered per browser.
     when a turn ends while the tab is hidden. The browser's own; no third
     parties.
   - **Generation animation**: how streamed text appears. *Default* shows it
-    as it arrives, *smooth* fades it in left to right, and *block* keeps each
-    paragraph hidden until it is complete, then types it out in a flash (at
-    most about half a second per paragraph).
+    as it arrives, *smooth* fades it in left to right (an open reasoning
+    block too), and *block* keeps each paragraph hidden until it is
+    complete, then types it out in a flash (at most about half a second per
+    paragraph).
   - **Voice**: a play button under the last reply reads it aloud with a
     natural voice, female or male, at 0.8x to 1.5x. The voice runs on the
     PC with [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), nothing
@@ -1047,9 +1068,9 @@ of optional switches, each remembered per browser.
 
 ### What pi remote adds to the model
 
-pi starts clean, and pi remote keeps it that way unless asked. It never
-touches the system prompt. Out of the box it adds nothing to what the model
-sees; each of these is a switch in Functions, off until turned on:
+pi starts clean, and pi remote keeps it that way unless asked. Out of the
+box it adds nothing to what the model sees, and only *Visuals* touches the
+system prompt. Each of these is a switch in Functions, off until turned on:
 
 - **Ask the user**: one tool, `ask_user`.
 - **Background tasks**: five tools (`bg_run`, `bg_list`, `bg_log`,
@@ -1057,6 +1078,8 @@ sees; each of these is a switch in Functions, off until turned on:
   ends, which also starts a turn. *Advanced* adds a sixth, `bg_watch`, and a
   message (and a turn) for each event it watches.
 - **Send files**: one tool, `send_file`.
+- **Visuals** adds no tool, only one line (about 50 tokens) to the system
+  prompt.
 
 Tool descriptions travel with every request, so each switch costs some
 tokens per turn. Other features ask the model too, but in a separate call

@@ -1369,6 +1369,26 @@ def save_send_file(on):
             json.dump(d, fh, indent=1)
     except OSError as exc:
         print("state:", exc, file=sys.stderr)
+
+# Visuales (extensions/visuals.ts): una linea en el prompt, sin herramienta;
+# el cliente pinta cada bloque ```svg. Solo con el interruptor, tambien en chats
+VIS_EXT = HERE / "extensions" / "visuals.ts"
+
+
+def read_visuals():
+    return read_state().get("visuals") is True
+
+
+def save_visuals(on):
+    d = read_state()
+    d["visuals"] = bool(on)
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as fh:
+            json.dump(d, fh, indent=1)
+    except OSError as exc:
+        print("state:", exc, file=sys.stderr)
+
+
 FILE_REG = {}                           # clave -> ruta real
 FILE_REG_LOCK = threading.Lock()
 FILE_THUMBS = OrderedDict()             # (clave, mtime) -> jpeg
@@ -4680,6 +4700,7 @@ class Bridge:
             # ask_user: lo pedido (state.json) y lo que el pi vivo cargo
             "askUser": read_ask_user(), "askUserLive": False,
             "sendFile": read_send_file(), "sendFileLive": False,
+            "visuals": read_visuals(), "visualsLive": False,
             # ficheros cambiados en el repo del proyecto; None = no es repo
             "changes": None,
             # tareas en segundo plano: interruptor, si el pi vivo la cargo, y
@@ -4816,6 +4837,9 @@ class Bridge:
         sfx = not chat and read_send_file() and SEND_EXT.is_file()
         if sfx:                         # pasar ficheros al chat
             args += ["-e", str(SEND_EXT)]
+        vis = read_visuals() and VIS_EXT.is_file()
+        if vis:                         # dibujos svg en el chat
+            args += ["-e", str(VIS_EXT)]
         try:
             self.proc = subprocess.Popen(
                 args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=cwd,
@@ -4837,7 +4861,7 @@ class Bridge:
                           recent=read_recent() if chat else remember(cwd),
                           chat=chat, incognito=incognito, loading=True,
                           askUserLive=ask, changes=None, bgTasksLive=bgx,
-                          sendFileLive=sfx, bgWatchLive=bgw,
+                          sendFileLive=sfx, visualsLive=vis, bgWatchLive=bgw,
                           bg=bg_list(cwd, None))
         self.refresh_proj_state()
         self.refresh_changes()
@@ -6061,6 +6085,13 @@ class Bridge:
             on = msg.get("on") is True
             save_send_file(on)
             self.state["sendFile"] = on
+            self.push_state()
+            return
+
+        if t == "visuals_set":
+            on = msg.get("on") is True
+            save_visuals(on)
+            self.state["visuals"] = on
             self.push_state()
             return
 

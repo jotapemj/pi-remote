@@ -45,7 +45,7 @@ checks = [
     ("la toolbar usa la fuente de los proyectos (sans)",
      ".plate h1{\n  font:600 15px/1.2 var(--sans)" in css),
     ("movement: revelado por caracter con interruptor",
-     "function scheduleReveal" in h and "function fadeTail" in h
+     "function scheduleReveal" in h and "function smoothChars" in h
      and "setMotion(" in h),   # ya no es segmentado: es un switch on/off
     ("modo block: parrafo a parrafo, tecleado muy rapido",
      "function renderBlock" in h and "function typeBlocks" in h
