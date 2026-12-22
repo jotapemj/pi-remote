@@ -100,6 +100,10 @@ UPDATE_URL = os.environ.get(
 UPDATE_CHECK = os.environ.get("PI_UPDATE_CHECK", "on").strip().lower() \
     not in ("off", "no", "0", "false")
 UPDATE_EVERY = 3600
+# salud del modelo: GET {baseUrl}/models a cada provider de models.json con
+# URL, solo con algun cliente conectado. Sin tokens ni clave. 0 = apagado
+HEALTH_EVERY = float(os.environ.get("PI_HEALTH_EVERY") or 15)
+HEALTH_TIMEOUT = float(os.environ.get("PI_HEALTH_TIMEOUT") or 4)
 _raw = os.environ.get("PI_PKG_CMD", "").strip()
 try:
     PKG_CMD = json.loads(_raw) if _raw else None
@@ -4285,6 +4289,20 @@ def project_default_model(cwd):
     return None
 
 
+def endpoint_alive(base):
+    """Alguien contesta en el endpoint: cualquier HTTP < 500 (un 401 o un 404
+    tambien es un servidor vivo). Sin conexion, timeout o 5xx (llama.cpp
+    cargando el modelo da 503) = caido."""
+    try:
+        with urllib.request.urlopen(base.rstrip("/") + "/models",
+                                    timeout=HEALTH_TIMEOUT) as r:
+            return r.status < 500
+    except urllib.error.HTTPError as e:
+        return e.code < 500
+    except (OSError, ValueError):
+        return False
+
+
 def model_endpoint(provider):
     """baseUrl y apiKey del provider actual, para la peticion del titulo."""
     p = (read_models_json().get("providers") or {}).get(provider) or {}
@@ -4652,6 +4670,8 @@ class Bridge:
     def __init__(self, loop):
         self.loop = loop
         self.clients = set()
+        self.health_wake = threading.Event()
+        self.health_lock = threading.Lock()
         self.lock = threading.Lock()
         # send() de uvicorn no tiene lock propio: dos broadcasts a la vez
         # (ticker de palabra + respuesta de fetch) entrelazan frames y el
@@ -4676,6 +4696,8 @@ class Bridge:
             "running": False, "startedAt": 0, "tool": None,
             "sessionName": None, "model": None,
             "modelId": None, "modelProvider": None, "thinking": None,
+            # provider -> vivo (bool); los que no tienen URL no salen
+            "health": {},
             "context": None, "queue": {"steering": [], "followUp": []},
             "alive": True, "cwd": "", "waiting": False, "recent": [],
             "compactAt": None,
@@ -5016,6 +5038,47 @@ class Bridge:
                 "args": {"id": d.get("id"), "label": d.get("label") or "",
                          "code": d.get("code"), "n": d.get("events") or 0,
                          "line": d.get("line") or ""}}
+
+    def check_health(self):
+        """Sondea en paralelo los providers con URL; el estado solo se empuja
+        si algo cambia (un vistazo cada 15 s no debe repintar nada)."""
+        provs = {pid: pv["baseUrl"] for pid, pv
+                 in (read_models_json().get("providers") or {}).items()
+                 if isinstance(pv, dict) and pv.get("baseUrl")}
+        got = {}
+
+        def one(pid, base):
+            got[pid] = endpoint_alive(base)
+        ts = [threading.Thread(target=one, args=kv, daemon=True)
+              for kv in provs.items()]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(HEALTH_TIMEOUT + 2)
+        out = {pid: got.get(pid, False) for pid in provs}
+        with self.health_lock:
+            if out != self.state.get("health"):
+                self.state["health"] = out
+                self.push_state()
+        return out
+
+    def health_loop(self):
+        if HEALTH_EVERY <= 0:           # apagado (el harness, por defecto)
+            return
+        while True:
+            if self.clients:
+                try:
+                    self.check_health()
+                except Exception as e:               # noqa: BLE001
+                    print("health:", e, file=sys.stderr)
+            self.health_wake.wait(HEALTH_EVERY)
+            self.health_wake.clear()
+
+    def _retry_health(self):
+        """pi reintenta: mirar ya si el modelo contesta. Si no, los reintentos
+        solo alargan la espera; se cortan y la cabecera ya lo muestra."""
+        if self.check_health().get(self.state.get("modelProvider")) is False:
+            self.send_pi({"type": "abort_retry"})
 
     def update_loop(self):
         """Al arrancar y cada hora. Sin red, se calla y conserva lo sabido:
@@ -5427,6 +5490,9 @@ class Bridge:
             self.note("warn", "retrying",
                       f"retrying {ev.get('attempt')}/{ev.get('maxAttempts')}",
                       n=ev.get("attempt"), max=ev.get("maxAttempts"))
+            if ev.get("attempt") == 1:
+                threading.Thread(target=self._retry_health,
+                                 daemon=True).start()
 
         elif t == "extension_error":
             self.note("error", "extension", f"extension: {ev.get('error')}",
@@ -6087,6 +6153,12 @@ class Bridge:
             self.state["sendFile"] = on
             self.push_state()
             return
+
+        if t == "health_check":         # al volver a la app
+            self.health_wake.set()
+            return
+        if t in ("get_available_models", "providers_get"):
+            self.health_wake.set()      # un selector se abre: estado fresco
 
         if t == "visuals_set":
             on = msg.get("on") is True
@@ -6953,6 +7025,7 @@ async def lifespan(app: FastAPI):
     if UPDATE_CHECK:
         threading.Thread(target=bridge.update_loop, daemon=True).start()
     threading.Thread(target=bridge.bg_loop, daemon=True).start()
+    threading.Thread(target=bridge.health_loop, daemon=True).start()
     if STORE_BASE != "https://pi.dev":
         print("store base: %s" % STORE_BASE)
     if READ_ONLY:
@@ -7510,6 +7583,7 @@ async def ws_endpoint(ws: WebSocket, token: str = Query("")):
         return
     await ws.accept()
     bridge.clients.add(ws)
+    bridge.health_wake.set()            # el primero que entra ve el estado ya
     host = ws.client.host if ws.client else ""
     local = is_local_client(host, ws.headers)
     if local:

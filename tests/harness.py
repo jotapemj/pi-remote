@@ -83,7 +83,11 @@ def bridge_env(state=None, extra=None):
                # sin red: la comprobacion de version sale a GitHub, y 60
                # puentes por pasada agotarian su limite por IP (tambien el
                # del puente real). update_probe la enciende contra un fake
-               PI_UPDATE_CHECK="off", PI_UPLOAD_DIR=str(UPLOAD_PATH))
+               PI_UPDATE_CHECK="off", PI_UPLOAD_DIR=str(UPLOAD_PATH),
+               # sin sondeo del modelo: leeria el models.json REAL, llamaria
+               # al servidor de verdad y su state pisaria el falso del probe.
+               # health_probe lo enciende contra un endpoint propio
+               PI_HEALTH_EVERY="0")
     if extra:
         env.update(extra)
     return env

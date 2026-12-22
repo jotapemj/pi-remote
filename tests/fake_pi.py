@@ -278,6 +278,25 @@ def orphan_turn():
     out({"type": "agent_settled"})
 
 
+RETRY_ABORT = threading.Event()
+
+
+def retry_turn():
+    """Como pi con el modelo caido: auto_retry_start con espera creciente
+    hasta 3; abort_retry lo corta y acaba con el error."""
+    RETRY_ABORT.clear()
+    out({"type": "agent_start"})
+    for n in (1, 2, 3):
+        out({"type": "auto_retry_start", "attempt": n, "maxAttempts": 3,
+             "delayMs": 2000, "errorMessage": "fetch failed"})
+        if RETRY_ABORT.wait(2):
+            out({"type": "auto_retry_end", "success": False, "attempt": n,
+                 "finalError": "Retry cancelled"})
+            break
+    out({"type": "agent_end", "messages": [], "willRetry": False})
+    out({"type": "agent_settled"})
+
+
 def turn(text, nimg=0):
     if "[Attached files]" in text:   # upload_probe: devuelve lo que le llego
         echo = "RECIBIDO:%d:" % nimg + json.dumps(text)
@@ -291,6 +310,9 @@ def turn(text, nimg=0):
         return
     if "orphantool" in text:
         orphan_turn()
+        return
+    if "retryfail" in text:          # health_probe: el endpoint no contesta
+        retry_turn()
         return
     if "hangtool" in text or "slowtool" in text:
         tool_turn(text)
@@ -826,6 +848,9 @@ for line in sys.stdin:
         STATE["sessionName"] = None
         out({"type": "response", "command": "new_session", "success": True,
              "data": {}})
+    elif t == "abort_retry":
+        RETRY_ABORT.set()
+        out({"type": "response", "command": "abort_retry", "success": True})
     elif t == "abort":
         ABORT.set()
         out({"type": "response", "command": "abort", "success": True})

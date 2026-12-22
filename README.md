@@ -119,6 +119,8 @@ the fonts, all served locally so the page never calls out to anyone.
 | `PI_AUTONAME_TIMEOUT` | `8` | seconds to wait on the local model when naming a session |
 | `PI_SUGGEST_TIMEOUT` | `12` | seconds to wait on the model when asking for response suggestions (per call) |
 | `PI_SUGGEST_DEADLINE` | `45` | total seconds spent retrying until three valid suggestions arrive (at most 5 calls) |
+| `PI_HEALTH_EVERY` | `15` | seconds between checks that each provider's endpoint answers (`0` turns them off) |
+| `PI_HEALTH_TIMEOUT` | `4` | seconds a provider has to answer one check before it counts as down |
 | `PI_PAIR_WAIT` | `120` | seconds a device scanned from *Connect device* waits for the PC to approve it |
 | `PI_TTS_DIR` | `voice/` | where the voice model is downloaded |
 | `PI_UPLOAD_DIR` | `~/.pi/agent/pi-remote-uploads` | where files sent from the phone (+ > Files) are saved, one folder per project |
@@ -791,6 +793,19 @@ of optional switches, each remembered per browser.
 
 - **Model** (settings root): pick the active model; the choice is remembered
   for every new session. It only selects; the collection lives elsewhere.
+  While a browser is connected, the bridge checks every 15 seconds that each
+  provider with a `baseUrl` in `models.json` answers `GET {baseUrl}/models`.
+  The check costs no tokens and sends no key. Any HTTP status below 500
+  counts as up; no connection, a timeout or a 5xx (llama.cpp answers 503
+  while it loads a model) counts as down. Model and provider lists show a
+  red dot next to the ones that do not answer, and picking one of them asks
+  first. When the active model is down, or the bridge itself is unreachable,
+  a warning sign appears before its name under the composer and the send
+  button is disabled, so the message stays in the box; slash commands still
+  go through, so the model can be switched. The sign goes away as soon as
+  the model answers again. If pi starts retrying a
+  request, the bridge checks at once and, when the endpoint is down, stops
+  the retries instead of letting them run out.
 - **Models** (pi agent settings, next to Providers): the models themselves.
   Each row has a pencil to edit it and a bin to remove it from `models.json`,
   plus an add button at the top. The editor covers context window, max tokens,
