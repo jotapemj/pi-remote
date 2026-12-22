@@ -4574,8 +4574,14 @@ Current date: {date}.
 - Reply in the user's language.
 - Be clear and direct. Use markdown only when it helps (lists, tables, code).
 - If you are not sure, say so. Give estimates as estimates, never as facts.
-- Never use the em dash (—). Do not swap it for an en dash (–) or a
-  spaced hyphen either: use a comma, colon, parentheses or a new sentence.
+- Avoid the three tics that give away AI-written text:
+  - No em dash (—), nor an en dash (–) or spaced hyphen in its place.
+    Use a comma, parentheses or a new sentence.
+  - Do not open a sentence or bullet with a label and a colon
+    ("Speed: it runs at..."). Write the full sentence.
+  - No "headline, gloss" tags: a short phrase, a comma and a description
+    or objection ("The idea, in one line.", "Fast, but expensive.").
+    Write a full sentence with subject and verb.
 """
 
 CHAT_SEARCH = """Web tools: web_search, fetch_content, get_search_content.
