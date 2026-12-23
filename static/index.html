@@ -69,6 +69,7 @@
   --box:#191e25;  --box-ink:#8b95a2;    /* su cuerpo, ya desplegado */
   --field-ink:#dde2e8;                  /* lo que escribes */
   --you-ink:#dde2e8;                    /* tinta de tu burbuja; = --ink salvo que la separes */
+  --you-bg:#212832; --you-rule:#2b333e;
   --mono:"IBM Plex Mono",ui-monospace,"Cascadia Mono",Consolas,monospace;
   --sans:"Plus Jakarta Sans",system-ui,-apple-system,Segoe UI,sans-serif;
   --gut:14px;
@@ -95,6 +96,7 @@
   --box:#111111;  --box-ink:#878d93;
   --field-ink:#e6e6e4;                 /* blanco como el texto, igual que los demas temas */
   --you-ink:#e6e6e4;
+  --you-bg:#1b2d41; --you-rule:#1b2d41;  /* burbuja azul noche, sin borde visible */
 }
 :root[data-theme="klaude-light"]{
   /* Klaude a plena luz: papel calido, y las cajas de codigo en pizarra
@@ -116,6 +118,7 @@
   --box:#2b303b;  --box-ink:#cbd1da;
   --field-ink:#0b0b0b;
   --you-ink:#0b0b0b;
+  --you-bg:#e9f1fc; --you-rule:#e9f1fc;  /* azul cielo palido */
   --cast-card:14px 17px 40px 4px rgba(40,40,40,.07);
 }
 :root[data-theme="light"]{
@@ -137,6 +140,7 @@
   --box:#ffffff;  --box-ink:#59636f;
   --field-ink:#151920;
   --you-ink:#151920;
+  --you-bg:#e4e8ee; --you-rule:#cfd5de;
   --cast-card:14px 17px 40px 4px rgba(112,144,176,.08);
 }
 :root[data-theme="jipiti-light"]{
@@ -158,6 +162,7 @@
   --box:#f3f3f3;  --box-ink:#0d0d0d;
   --field-ink:#0d0d0d;
   --you-ink:#0c274a;
+  --you-bg:#e8f3fe; --you-rule:#ececec;
   --cast-card:14px 17px 40px 4px rgba(112,144,176,.08);
 }
 :root[data-theme="jipiti-dark"]{
@@ -180,6 +185,7 @@
   --box:#212121;  --box-ink:#ffffff;
   --field-ink:#ffffff;
   --you-ink:#f6fafe;
+  --you-bg:#173e76; --you-rule:#333333;
 }
 :root[data-theme="gemma-light"]{
   /* Gemini a plena luz: sin lineas, separacion por color, codigo en negro */
@@ -204,6 +210,7 @@
   --box:#000000;  --box-ink:#ffffff;
   --field-ink:#1f1f1f;
   --you-ink:#1f1f1f;
+  --you-bg:#f2f0f0; --you-rule:#00000000;
   --cast-card:14px 17px 40px 4px rgba(112,144,176,.08);
 }
 :root[data-theme="gemma-dark"]{
@@ -230,6 +237,7 @@
   --box:#141414;  --box-ink:#ffffff;
   --field-ink:#e3e3e3;
   --you-ink:#e3e3e3;
+  --you-bg:#171717; --you-rule:#00000000;
 }
 *{box-sizing:border-box}
 /* sin el flash azul del navegador al tocar; el foco de teclado se mantiene aparte */
@@ -460,7 +468,7 @@ main{flex:1; overflow-y:auto; overflow-x:hidden; padding:16px var(--gut) 8px; po
 .msg{display:flex; justify-content:flex-end}
 .blk-you{
   max-width:80%; border-radius:var(--r-bubble);
-  background:var(--raise); border:1px solid var(--rule);
+  background:var(--you-bg); border:1px solid var(--you-rule);
   padding:13px 17px; color:var(--you-ink);
   white-space:pre-wrap; word-break:break-word;
 }

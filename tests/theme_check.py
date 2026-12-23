@@ -58,6 +58,7 @@ def ratio(a, b):
 
 
 PAIRS = [
+    ("you-ink", "you-bg", "tu burbuja de color"),
     ("ink", "panel", "texto principal"),
     ("ink", "surface", "texto en tarjeta"),
     ("ink", "raise", "tu burbuja"),
