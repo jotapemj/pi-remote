@@ -121,6 +121,10 @@ the fonts, all served locally so the page never calls out to anyone.
 | `PI_SUGGEST_DEADLINE` | `45` | total seconds spent retrying until three valid suggestions arrive (at most 5 calls) |
 | `PI_HEALTH_EVERY` | `15` | seconds between checks that each provider's endpoint answers (`0` turns them off) |
 | `PI_HEALTH_TIMEOUT` | `4` | seconds a provider has to answer one check before it counts as down |
+| `PI_SCHED_FILE` | `~/.pi/agent/pi-remote-schedules.json` | where scheduled tasks and their last runs are stored |
+| `PI_TASK_DIR` | `~/.pi/agent/pi-remote-tasks` | working folder of isolated scheduled tasks |
+| `PI_SCHED_TIMEOUT` | `900` | seconds a scheduled task may run before it is stopped |
+| `PI_SCHED_TICK` | `15` | seconds between checks for due scheduled tasks |
 | `PI_PAIR_WAIT` | `120` | seconds a device scanned from *Connect device* waits for the PC to approve it |
 | `PI_TTS_DIR` | `voice/` | where the voice model is downloaded |
 | `PI_UPLOAD_DIR` | `~/.pi/agent/pi-remote-uploads` | where files sent from the phone (+ > Files) are saved, one folder per project |
@@ -980,6 +984,21 @@ of optional switches, each remembered per browser.
     guideline, which pi patches in place, so the cached prompt prefix stays
     valid. It is the only switch that also applies to chats. Stored by the
     bridge (`visuals` in `state.json`); applies after a restart.
+  - **Scheduled tasks** adds a *Scheduled* section to the side panel: prompts
+    that run on their own once, every few hours, daily, on chosen weekdays or
+    monthly. Each task has a name, the prompt, a place (*Isolated*, a light pi
+    with no access to files, like chats, or one of the recent projects), a
+    model and whether to notify always or only when it fails. The model is
+    the one in use in the open session when the task starts, or a fixed one;
+    it is passed on the command line, so pi's default model is left as is. The bridge is the clock,
+    so tasks run only while it is running: a run missed while it was off is
+    skipped and recorded, not caught up. Each run starts a pi of its own in
+    RPC mode, separate from the open session, one at a time, stopped after 15
+    minutes. Nobody is watching, so every permission dialog is denied and
+    noted on the run. Before it starts, the model's endpoint is checked; if it
+    does not answer, the run is recorded as not done. A note in the chat
+    reports the result. The switch applies at once; tasks are stored in
+    `pi-remote-schedules.json` next to pi's own files.
   - **Background tasks** (*Off*, *Basic* or *Advanced*): the agent can start a long command (a build, the
     test suite, flashing a board) without waiting for it, keep working or
     answer you meanwhile, and gets a message when it ends, which starts a turn

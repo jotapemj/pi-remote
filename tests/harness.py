@@ -30,6 +30,8 @@ WS_URL = "ws://127.0.0.1:%d/ws?token=%s" % (PORT, TOKEN)
 PID = os.getpid()
 LOG_PATH = Path(tempfile.gettempdir()) / ("pi_bridge_%d.log" % PID)
 STATE_PATH = Path(tempfile.gettempdir()) / ("pi_state_%d.json" % PID)
+SCHED_PATH = Path(tempfile.gettempdir()) / ("pi_sched_%d.json" % PID)
+TASKS_PATH = Path(tempfile.gettempdir()) / ("pi_tasks_%d" % PID)
 # las subidas (+ > Archivos, y el original de cada imagen) nunca a la
 # carpeta real de ~/.pi/agent; un probe puede fijar la suya antes
 UPLOAD_PATH = Path(os.environ.get("PI_UPLOAD_DIR")
@@ -87,7 +89,9 @@ def bridge_env(state=None, extra=None):
                # sin sondeo del modelo: leeria el models.json REAL, llamaria
                # al servidor de verdad y su state pisaria el falso del probe.
                # health_probe lo enciende contra un endpoint propio
-               PI_HEALTH_EVERY="0")
+               PI_HEALTH_EVERY="0",
+               # tareas programadas: nunca el fichero real ni su carpeta
+               PI_SCHED_FILE=str(SCHED_PATH), PI_TASK_DIR=str(TASKS_PATH))
     if extra:
         env.update(extra)
     return env
@@ -131,6 +135,9 @@ class Bridge:
             self.proc.kill()
         if self.cleanup and self.state.exists():
             self.state.unlink()
+        if self.cleanup:
+            SCHED_PATH.unlink(missing_ok=True)
+            shutil.rmtree(TASKS_PATH, ignore_errors=True)
         if self.cleanup and "pi_uploads_" in UPLOAD_PATH.name:
             shutil.rmtree(UPLOAD_PATH, ignore_errors=True)
 

@@ -751,6 +751,13 @@ STATE = {"model": MODELS[0],
          "thinkingLevel": "medium", "isStreaming": False,
          "sessionName": "fake session", "sessionId": "abc123",
          "sessionFile": "/tmp/fake.jsonl", "messageCount": 4}
+# --provider/--model al arrancar, como pi (sin tocar el default)
+if "--model" in sys.argv:
+    _mi = sys.argv[sys.argv.index("--model") + 1]
+    _pv = sys.argv[sys.argv.index("--provider") + 1] if "--provider" in sys.argv else None
+    STATE["model"] = next((m for m in MODELS if m["id"] == _mi
+                           and (_pv is None or m["provider"] == _pv)),
+                          {"id": _mi, "name": _mi, "provider": _pv})
 
 # arranque lento, como pi cargando extensiones (3-5 s): preview_probe
 if os.environ.get("PI_FAKE_BOOT"):

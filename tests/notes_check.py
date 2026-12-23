@@ -23,6 +23,12 @@ keys.discard("del_")
 # bg_*: el aviso de las tareas en segundo plano lo arma bg_note sin note()
 bg_fn = py[py.index("def bg_note"):py.index("def update_loop")]
 keys |= set(re.findall(r'"(bg_\w+)"', bg_fn))
+# sched_<status>: el aviso de una tarea programada lo arma _sched_run con el
+# estado de la ejecucion (los de run_task y los que pone el propio puente)
+sched_py = io.open(ROOT / "pi_sched.py", encoding="utf-8").read()
+sched_fn = py[py.index("def _sched_run"):py.index("def update_loop")]
+keys |= {"sched_" + s for s in re.findall(r'"(ok|error|timeout|model_down)"',
+                                          sched_py + sched_fn)}
 
 print("  claves del puente:", len(keys))
 print("  plantillas: en=%d es=%d" % (len(en), len(es)))

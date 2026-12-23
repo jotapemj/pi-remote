@@ -53,6 +53,7 @@ from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 import pi_tts                       # voz opcional: no carga nada pesado
+import pi_sched                     # tareas programadas
 
 PI_CMD = os.environ.get("PI_CMD") or shutil.which("pi") or "pi"
 RESUME = os.environ.get("PI_RESUME", "new")
@@ -66,6 +67,12 @@ AUTONAME_TIMEOUT = float(os.environ.get("PI_AUTONAME_TIMEOUT", "8"))
 # necesita una) y un pi ligero: sin prompt de programador, sin AGENTS ni
 # extensiones, solo las herramientas de busqueda de pi-web-access
 CHAT_DIR = Path(os.environ.get("PI_CHAT_DIR") or (AGENT_DIR / "pi-remote-chats"))
+# tareas programadas: definiciones y carpeta aislada (como la de los chats)
+SCHED_FILE = Path(os.environ.get("PI_SCHED_FILE")
+                  or (AGENT_DIR / "pi-remote-schedules.json"))
+TASK_DIR = Path(os.environ.get("PI_TASK_DIR") or (AGENT_DIR / "pi-remote-tasks"))
+SCHED_TIMEOUT = float(os.environ.get("PI_SCHED_TIMEOUT") or 900)   # 15 min
+SCHED_TICK = float(os.environ.get("PI_SCHED_TICK") or 15)    # vuelta del reloj
 WEB_EXT = AGENT_DIR / "npm" / "node_modules" / "pi-web-access"
 CHAT_TOOLS = "web_search,fetch_content,get_search_content"
 HOST = os.environ.get("PI_WEB_HOST", "0.0.0.0")
@@ -1377,6 +1384,20 @@ def save_send_file(on):
 # Visuales (extensions/visuals.ts): una linea en el prompt, sin herramienta;
 # el cliente pinta cada bloque ```svg. Solo con el interruptor, tambien en chats
 VIS_EXT = HERE / "extensions" / "visuals.ts"
+
+
+def read_sched_on():
+    return read_state().get("schedules") is True
+
+
+def save_sched_on(on):
+    d = read_state()
+    d["schedules"] = bool(on)
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as fh:
+            json.dump(d, fh, indent=1)
+    except OSError as exc:
+        print("state:", exc, file=sys.stderr)
 
 
 def read_visuals():
@@ -4655,6 +4676,37 @@ def chat_args(incognito):
     return args
 
 
+TASK_SYSTEM = """You are running a scheduled task for the user. Nobody is
+watching while you work: do the task, then end with the result itself,
+short and complete, in the language of the task. There is no project and
+no access to the user's files or shell.
+
+Current date: {date}.
+
+- If you are not sure, say so. Give estimates as estimates, never as facts.
+- No em dash, no "Label: sentence" openings, no "headline, gloss" phrases.
+  Write full sentences.
+"""
+
+
+def task_args():
+    """pi ligero para una tarea aislada: como un chat, con su propio prompt
+    (por fichero, igual que chat_args) y las mismas herramientas web."""
+    meta = TASK_DIR / ".prompt"
+    meta.mkdir(parents=True, exist_ok=True)
+    web = (WEB_EXT / "package.json").is_file()
+    sysf, appf = meta / "system.md", meta / "append.md"
+    sysf.write_text(TASK_SYSTEM.format(
+        date=time.strftime("%A %d %B %Y %H:%M")), encoding="utf-8")
+    appf.write_text(CHAT_SEARCH if web else "You have no tools.\n",
+                    encoding="utf-8")
+    args = ["--no-extensions", "--no-skills", "--no-prompt-templates",
+            "--no-mcp", "--no-context-files",
+            "--system-prompt", str(sysf), "--append-system-prompt", str(appf)]
+    args += ["-e", str(WEB_EXT), "--tools", CHAT_TOOLS] if web else ["--no-tools"]
+    return args
+
+
 def forget(cwd, current):
     """Drop one folder from the list. The open project stays open."""
     paths = [c["path"] for c in read_recent()
@@ -4672,6 +4724,8 @@ class Bridge:
         self.clients = set()
         self.health_wake = threading.Event()
         self.health_lock = threading.Lock()
+        self.sched = pi_sched.Store(SCHED_FILE)
+        self.sched_wake = threading.Event()
         self.lock = threading.Lock()
         # send() de uvicorn no tiene lock propio: dos broadcasts a la vez
         # (ticker de palabra + respuesta de fetch) entrelazan frames y el
@@ -4698,6 +4752,8 @@ class Bridge:
             "modelId": None, "modelProvider": None, "thinking": None,
             # provider -> vivo (bool); los que no tienen URL no salen
             "health": {},
+            # tareas programadas: interruptor, lista y la que corre ahora
+            "schedOn": read_sched_on(), "schedules": [], "schedRun": None,
             "context": None, "queue": {"steering": [], "followUp": []},
             "alive": True, "cwd": "", "waiting": False, "recent": [],
             "compactAt": None,
@@ -5079,6 +5135,111 @@ class Bridge:
         solo alargan la espera; se cortan y la cabecera ya lo muestra."""
         if self.check_health().get(self.state.get("modelProvider")) is False:
             self.send_pi({"type": "abort_retry"})
+
+    # ---- tareas programadas
+
+    def sched_publish(self):
+        """Al estado, sin el texto largo de cada resultado: la lista y las
+        ultimas ejecuciones de cada una (el historial entero vive en disco)."""
+        rows = []
+        for t in self.sched.load():
+            runs = [{k: r.get(k) for k in ("at", "status", "session", "took")}
+                    | {"summary": (r.get("summary") or "")[:300],
+                       "denied": (r.get("denied") or [])[:5]}
+                    for r in (t.get("runs") or [])[:5]]
+            rows.append({k: t.get(k) for k in (
+                "id", "name", "prompt", "place", "schedule", "notify",
+                "enabled", "next", "model")} | {"runs": runs})
+        rows.sort(key=lambda r: (r["next"] is None, r["next"] or 0))
+        self.state["schedules"] = rows
+        self.push_state()
+
+    def sched_loop(self):
+        """El reloj. Lo que vencio con el puente apagado se salta (anotado);
+        lo demas se lanza al llegar su hora, de una en una."""
+        now = time.time()
+
+        def missed(tasks):
+            for t in tasks:
+                # el puente cayo a mitad de una: se quedo sin proxima
+                if t.get("enabled") and not t.get("next")                         and t["schedule"].get("kind") != "once":
+                    t["next"] = pi_sched.next_run(t["schedule"], now)
+                if t.get("enabled") and t.get("next") and t["next"] < now - 60:
+                    t["runs"] = ([{"at": t["next"], "status": "missed"}]
+                                 + (t.get("runs") or []))[:pi_sched.RUNS_KEPT]
+                    t["next"] = pi_sched.next_run(t["schedule"], now)
+                    if t["next"] is None:
+                        t["enabled"] = False
+        try:
+            self.sched.update(missed)
+        except Exception as e:                   # noqa: BLE001
+            print("sched:", e, file=sys.stderr)
+        self.sched_publish()
+        while True:
+            self.sched_wake.wait(SCHED_TICK)
+            self.sched_wake.clear()
+            if not read_sched_on():
+                continue
+            now = time.time()
+            for t in self.sched.load():
+                if t.get("enabled") and t.get("next") and t["next"] <= now:
+                    self.sched_launch(t, manual=False)
+
+    def sched_launch(self, t, manual):
+        """Una a la vez: si ya corre otra, la que vence se salta y se anota.
+        A mano, con otra en marcha, solo se avisa."""
+        if self.state.get("schedRun"):
+            if manual:
+                return self.note("warn", "sched_busy", "a task is already running")
+            nxt = pi_sched.next_run(t["schedule"], time.time())
+            self.sched.add_run(t["id"], {"at": time.time(), "status": "busy"}, nxt)
+            return self.sched_publish()
+        if not manual:                  # el siguiente, ya: no se relanza
+            self.sched.update(lambda ts: [x.update(next=None) for x in ts
+                                          if x.get("id") == t["id"]])
+        self.state["schedRun"] = t["id"]
+        self.sched_publish()
+        threading.Thread(target=self._sched_run, args=(t, manual),
+                         daemon=True).start()
+
+    def _sched_run(self, t, manual):
+        name = "\u23f1 %s \u00b7 %s" % (t["name"], time.strftime("%d/%m %H:%M"))
+        if t.get("place", "isolated") == "isolated":
+            TASK_DIR.mkdir(parents=True, exist_ok=True)
+            args, cwd = [PI_CMD, "--mode", "rpc"] + task_args(), str(TASK_DIR)
+        else:
+            args, cwd = [PI_CMD, "--mode", "rpc"], t["place"]
+        # modelo fijo de la tarea, o el de la sesion abierta; sin ninguno,
+        # el default de pi. Por CLI: set_model por RPC fijaria el default
+        m = t.get("model") or {"provider": self.state.get("modelProvider"),
+                               "id": self.state.get("modelId")}
+        if m.get("provider") and m.get("id"):
+            args += ["--provider", m["provider"], "--model", m["id"]]
+
+        def check(prov):
+            base = model_endpoint(prov)[0]
+            return endpoint_alive(base) if base else None
+        try:
+            if not Path(cwd).is_dir():
+                run = {"at": time.time(), "status": "error",
+                       "summary": "project folder not found"}
+            else:
+                run = pi_sched.run_task(args, cwd, t["prompt"], name,
+                                        SCHED_TIMEOUT, check_model=check)
+        except Exception as e:                   # noqa: BLE001
+            run = {"at": time.time(), "status": "error", "summary": str(e)}
+        nxt = pi_sched.next_run(t["schedule"], time.time())
+        self.sched.add_run(t["id"], run, nxt, keep_next=manual)
+        self.state["schedRun"] = None
+        self.sched_publish()
+        if t.get("notify") != "fail" or run["status"] != "ok":
+            first = (run.get("summary") or "").strip().split("\n")[0][:160]
+            self.push_ephemeral({
+                "kind": "note", "level": "info" if run["status"] == "ok" else "warn",
+                "key": "sched_" + run["status"],
+                "args": {"name": t["name"], "id": t["id"], "line": first,
+                         "session": run.get("session")},
+                "text": "%s: %s" % (t["name"], run["status"])})
 
     def update_loop(self):
         """Al arrancar y cada hora. Sin red, se calla y conserva lo sabido:
@@ -6154,6 +6315,58 @@ class Bridge:
             self.push_state()
             return
 
+        if t == "sched_set":
+            on = msg.get("on") is True
+            save_sched_on(on)
+            self.state["schedOn"] = on
+            self.push_state()
+            self.sched_wake.set()
+            return
+        if t == "sched_save":
+            old = next((x for x in self.sched.load()
+                        if x.get("id") == (msg.get("task") or {}).get("id")), None)
+            task, err = pi_sched.clean_task(msg.get("task") or {}, old)
+            if err:
+                self.emit({"type": "rpc", "command": "sched_save",
+                           "data": {"error": err}})
+                return
+
+            def put(ts):
+                for i, x in enumerate(ts):
+                    if x.get("id") == task["id"]:
+                        ts[i] = task
+                        return
+                ts.append(task)
+            self.sched.update(put)
+            self.sched_publish()
+            self.emit({"type": "rpc", "command": "sched_save",
+                       "data": {"id": task["id"]}})
+            return
+        if t == "sched_delete":
+            tid = msg.get("id")
+            self.sched.update(lambda ts: ts.__setitem__(
+                slice(None), [x for x in ts if x.get("id") != tid]))
+            self.sched_publish()
+            return
+        if t == "sched_enable":
+            tid, on = msg.get("id"), msg.get("on") is True
+
+            def en(ts):
+                for x in ts:
+                    if x.get("id") == tid:
+                        x["enabled"] = on
+                        x["next"] = (pi_sched.next_run(x["schedule"], time.time())
+                                     if on else None)
+            self.sched.update(en)
+            self.sched_publish()
+            return
+        if t == "sched_run":
+            task = next((x for x in self.sched.load()
+                         if x.get("id") == msg.get("id")), None)
+            if task:
+                self.sched_launch(task, manual=True)
+            return
+
         if t == "health_check":         # al volver a la app
             self.health_wake.set()
             return
@@ -7026,6 +7239,7 @@ async def lifespan(app: FastAPI):
         threading.Thread(target=bridge.update_loop, daemon=True).start()
     threading.Thread(target=bridge.bg_loop, daemon=True).start()
     threading.Thread(target=bridge.health_loop, daemon=True).start()
+    threading.Thread(target=bridge.sched_loop, daemon=True).start()
     if STORE_BASE != "https://pi.dev":
         print("store base: %s" % STORE_BASE)
     if READ_ONLY:

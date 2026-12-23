@@ -1756,6 +1756,32 @@ footer > *{position:relative; z-index:1}
 .hdot{display:none; flex:none; width:8px; height:8px; margin-left:10px;
   border-radius:50%; background:var(--coral)}
 .hdown > .hdot{display:block}
+/* tareas programadas: cabecera y configurador */
+.shead.schedh[hidden]{display:none}
+#scheds .sched.paused .txt > span{opacity:.55}
+.mfield textarea{
+  width:100%; box-sizing:border-box; background:none; resize:vertical; min-height:96px;
+  border:1px solid var(--rule); border-radius:8px; color:var(--ink);
+  font:400 14px/1.45 var(--sans); padding:10px 14px; outline:none; display:block}
+.mfield textarea:focus{border-color:var(--amber)}
+.mfield textarea + label{top:20px}
+.mfield textarea:focus + label, .mfield textarea:not(:placeholder-shown) + label{
+  top:-7px; left:9px; transform:none; font-size:12px; font-weight:500; color:var(--dim);
+  background:var(--surface); padding:0 6px; line-height:14px}
+.mfield textarea:focus + label{color:var(--amber)}
+.mfield input[type=date], .mfield input[type=time]{font-family:var(--mono);
+  font-variant-numeric:tabular-nums; color-scheme:light dark}
+.sdays{display:flex; gap:6px; margin:12px 2px 0}
+.sdays button{flex:1; min-width:0; height:38px; border:1px solid var(--rule);
+  border-radius:8px; background:none; color:var(--dim); font:500 13px/1 var(--sans);
+  cursor:pointer; text-transform:uppercase}
+.sdays button[aria-pressed="true"]{border-color:var(--amber); color:var(--amber)}
+.snext{display:flex; align-items:center; gap:10px; margin:18px 2px 22px; padding:0 15px;
+  font:400 14px/1.3 var(--sans); color:var(--dim)}
+.snext .i{width:18px; height:18px; flex:none}
+.snext b{margin-left:auto; font:500 14px/1.3 var(--mono); font-variant-numeric:tabular-nums;
+  color:var(--ink); white-space:nowrap}
+.snext.none b{color:var(--dim)}
 
 /* ---------- sheet ---------- */
 .sheet{
@@ -3113,6 +3139,8 @@ body,.plate,.readout,footer,.tool,.ask,.pick{
       <div id="chats"></div>
       <div class="shead" id="convHead" data-t="chatsHead"></div>
       <div id="convs"></div>
+      <div class="shead schedh" id="schedHead" hidden><span data-t="schedHead"></span></div>
+      <div id="scheds" hidden></div>
       <div class="shead" id="projHead" data-t="projects"></div>
       <div id="recents"></div>
     </div>
@@ -3280,6 +3308,7 @@ const ICONS = {
   search:"M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z",
   tool:"M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z",
   warn:"M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z",
+  sched:"M15.3 16.7l1.4-1.4-3.7-3.7V7h-2v5.4l4.3 4.3zM12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20zm0-2a8 8 0 1 0 0-16 8 8 0 0 0 0 16z",
   warnO:"M12 5.99 19.53 19H4.47L12 5.99M12 2 1 21h22L12 2zm1 14h-2v2h2v-2zm0-6h-2v4h2v-4z",
   error:"M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z",
   chevron:"M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z",
@@ -5955,6 +5984,265 @@ async function loadChats(){
   $("#convHead").hidden = !cs.length;
   marqueeAll(list); marqueeAll(cl);
 }
+/* ---------- tareas programadas ----------
+   El puente las guarda y las lanza (pi_sched.py); aqui la lista del rail,
+   su menu y el configurador. Con el interruptor apagado, ni se ven */
+let schedKey = "", schedDraft = null;
+function schedFmt(ts){
+  // corto para el rail: esta semana "mie 03:00"; mas alla "23 dic 03:00"
+  const d = new Date(ts * 1000), L = lang();
+  const hm = d.toLocaleTimeString(L, {hour: "2-digit", minute: "2-digit"});
+  const day = ts * 1000 - Date.now() < 6 * 864e5
+    ? d.toLocaleDateString(L, {weekday: "short"})
+    : d.toLocaleDateString(L, {day: "numeric", month: "short"});
+  return day.replace(/\.$/, "") + " " + hm;
+}
+function schedHint(t){
+  if(state.schedRun === t.id) return T("schedRunning");
+  const r = (t.runs || [])[0], out = [];
+  if(r) out.push(T("st_" + r.status));
+  out.push(!t.enabled ? T("schedPaused")
+           : t.next ? T("schedNext").replace("{t}", schedFmt(t.next)) : T("schedNone"));
+  return out.join("  ·  ");
+}
+function paintScheds(){
+  const on = !!state.schedOn, list = $("#scheds"), rows = state.schedules || [];
+  $("#schedHead").hidden = !on; list.hidden = !on;
+  if(!on){ schedKey = ""; return; }
+  const k = JSON.stringify([rows, state.schedRun, lang()]);
+  if(k === schedKey) return;
+  schedKey = k;
+  list.innerHTML = "";
+  if(!rows.length)
+    list.appendChild(pickBtn({cls: "sess all", icon: "add", label: T("newTask"),
+                              run: () => openSchedEdit(null)}));
+  rows.forEach(t => {
+    const b = pickBtn({cls: "sess sched" + (t.enabled ? "" : " paused"), icon: "sched",
+      label: t.name, hint: schedHint(t), dots: d => schedMenu(b, t, d),
+      run: () => openSchedEdit(t.id)});
+    b.dataset.sid = t.id;
+    ctxMenu(b, () => schedMenu(b, t));
+    list.appendChild(b);
+  });
+  marqueeAll(list);
+}
+function schedMenu(anchor, t, dots){
+  ctxPopup(anchor, [
+    {icon: "play", label: T("schedRunNow"), run: () => send({type: "sched_run", id: t.id})},
+    {icon: t.enabled ? "pauseF" : "playF", label: T(t.enabled ? "schedPause" : "schedResume"),
+     run: () => send({type: "sched_enable", id: t.id, on: !t.enabled})},
+    {icon: "remove", bad: true, label: T("deleteLbl"), run: () =>
+      confirmModal(T("schedDelQ"), esc(t.name), () => send({type: "sched_delete", id: t.id}))},
+  ], dots);
+}
+/* la misma cuenta que pi_sched.next_run, para ver la proxima al editar */
+function schedNextRun(s, after){
+  const hm = String(s.at || "09:00").split(":").map(Number);
+  const at = (d) => { d.setHours(hm[0] || 0, hm[1] || 0, 0, 0); return d; };
+  const base = new Date(after * 1000);
+  if(s.kind === "once"){
+    const t = new Date(s.date).getTime() / 1000;
+    return t > after ? t : null;
+  }
+  if(s.kind === "hours"){
+    const n = Math.max(1, Math.min(+s.every || 1, 168)) * 3600;
+    let t = at(new Date(base)).getTime() / 1000;
+    while(t > after) t -= n;
+    while(t <= after) t += n;
+    return t;
+  }
+  if(s.kind === "daily"){
+    const d = at(new Date(base));
+    if(d.getTime() / 1000 <= after) d.setDate(d.getDate() + 1);
+    return d.getTime() / 1000;
+  }
+  if(s.kind === "weekly"){
+    for(let k = 0; k < 8; k++){
+      const d = at(new Date(base)); d.setDate(d.getDate() + k);
+      if((s.days || []).includes((d.getDay() + 6) % 7) && d.getTime() / 1000 > after)
+        return d.getTime() / 1000;
+    }
+    return null;
+  }
+  if(s.kind === "monthly"){
+    for(let k = 0; k < 14; k++){
+      const y = base.getFullYear(), m = base.getMonth() + k;
+      const last = new Date(y, m + 1, 0).getDate();
+      const d = at(new Date(y, m, Math.min(+s.day || 1, last)));
+      if(d.getTime() / 1000 > after) return d.getTime() / 1000;
+    }
+  }
+  return null;
+}
+function schedTomorrow(){
+  const d = new Date(Date.now() + 864e5), z = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T09:00`;
+}
+function openSchedEdit(id){
+  const t = (state.schedules || []).find(x => x.id === id);
+  schedDraft = t
+    ? JSON.parse(JSON.stringify({id: t.id, name: t.name, prompt: t.prompt,
+        schedule: t.schedule, place: t.place, notify: t.notify, enabled: t.enabled,
+        model: t.model || null}))
+    : {name: "", prompt: "", schedule: {kind: "daily", at: "09:00"},
+       place: "isolated", notify: "always", enabled: true, model: null};
+  closeRail();
+  sheetStack = []; sheetHome = "schedEdit";
+  paintSheet("schedEdit");
+  $("#sheet").classList.add("open"); navArm();
+}
+function paintSchedEdit(body){
+  const d = schedDraft, s = d.schedule, okb = $("#sheetOk");
+  $("#sheetTitle").textContent = T(d.id ? "editTask" : "newTask");
+  const valid = () => { okb.hidden = !(d.name.trim() && d.prompt.trim()
+    && (s.kind !== "weekly" || (s.days || []).length)); };
+  const field = (key, value, type, set, tag) => {
+    const f = document.createElement("div");
+    f.className = "mfield";
+    const inp = document.createElement(tag || "input");
+    if(!tag) inp.type = type || "text";
+    if(type === "number"){ inp.inputMode = "numeric"; inp.min = 1; }
+    inp.placeholder = " "; inp.value = value == null ? "" : value;
+    inp.addEventListener("input", () => { set(inp.value); valid(); nextLine(); });
+    const lbl = document.createElement("label");
+    lbl.textContent = T(key);
+    f.append(inp, lbl); body.appendChild(f);
+    return inp;
+  };
+  const selRow = (key, val, page) => {
+    const sel = document.createElement("div");
+    sel.className = "mfield sel";
+    const sb = document.createElement("button");
+    sb.type = "button";
+    sb.innerHTML = `<span>${esc(T(key))}</span><span class="pval">| ${esc(val)}</span>`;
+    sb.onclick = () => goPage(page);
+    sel.appendChild(sb);
+    sel.insertAdjacentHTML("beforeend", ico("chevron", "ch"));
+    body.appendChild(sel);
+  };
+  field("schedName", d.name, "text", v => d.name = v);
+  field("schedPrompt", d.prompt, null, v => d.prompt = v, "textarea");
+  selRow("schedFreq", T("f_" + s.kind), "schedFreq");
+  if(s.kind === "once"){
+    field("schedDate", (s.date || schedTomorrow()).slice(0, 10), "date",
+          v => s.date = v + "T" + (s.at || "09:00"));
+    s.date = s.date || schedTomorrow();
+  }
+  if(s.kind === "hours") field("schedEvery", s.every || 3, "number", v => s.every = +v || 1);
+  if(s.kind === "weekly"){
+    const row = document.createElement("div");
+    row.className = "sdays";
+    for(let i = 0; i < 7; i++){
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = new Date(2024, 0, 1 + i).toLocaleDateString(lang(), {weekday: "narrow"});
+      b.setAttribute("aria-label", new Date(2024, 0, 1 + i).toLocaleDateString(lang(), {weekday: "long"}));
+      b.setAttribute("aria-pressed", String((s.days || []).includes(i)));
+      b.onclick = () => {
+        const on = b.getAttribute("aria-pressed") !== "true";
+        b.setAttribute("aria-pressed", String(on));
+        s.days = on ? [...new Set([...(s.days || []), i])].sort() : (s.days || []).filter(x => x !== i);
+        valid(); nextLine();
+      };
+      row.appendChild(b);
+    }
+    body.appendChild(row);
+  }
+  if(s.kind === "monthly") field("schedDay", s.day || 1, "number", v => s.day = Math.min(31, +v || 1));
+  field(s.kind === "hours" ? "schedFrom" : "schedAt", s.at || "09:00", "time", v => {
+    s.at = v || "09:00";
+    if(s.kind === "once" && s.date) s.date = s.date.slice(0, 10) + "T" + s.at;
+  });
+  selRow("schedPlace", d.place === "isolated" ? T("placeIso") : projName(d.place), "schedPlace");
+  selRow("schedModel", d.model ? schedModelName(d.model) : T("modelInUse"), "schedModel");
+  selRow("schedNotify", T(d.notify === "fail" ? "notifyFail" : "notifyAlways"), "schedNotify");
+  const nx = document.createElement("div");
+  nx.className = "snext";
+  body.appendChild(nx);
+  function nextLine(){
+    // rotulo a la izquierda, la hora en mono a la derecha
+    const t = schedNextRun(s, Date.now() / 1000);
+    const lbl = T("schedNext").replace("{t}", "").replace(/[\s:：]+$/, "");
+    nx.classList.toggle("none", !t);
+    nx.innerHTML = ico("sched") + `<span>${esc(lbl)}</span><b>${esc(t ? schedFmt(t) : T("schedNone"))}</b>`;
+  }
+  nextLine();
+  if(d.id){
+    body.appendChild(pickBtn({icon: "play", label: T("schedRunNow"),
+      run: () => { send({type: "sched_run", id: d.id}); $("#sheet").classList.remove("open"); }}));
+    body.appendChild(pickBtn({icon: "remove", label: T("deleteLbl"),
+      run: () => confirmModal(T("schedDelQ"), esc(d.name), () => {
+        send({type: "sched_delete", id: d.id}); $("#sheet").classList.remove("open"); })}));
+  }
+  valid();
+  okb.onclick = () => send({type: "sched_save", task: schedDraft});
+}
+function schedModelName(m){
+  const x = models.find(o => o.provider === m.provider && o.id === m.id);
+  return x ? (x.name || x.id) : m.id;
+}
+// modelo de la tarea: el que este en uso al lanzarla, o uno fijo
+function paintSchedModel(body){
+  const d = schedDraft;
+  $("#sheetTitle").textContent = T("model");
+  if(!models.length){
+    send({type: "get_available_models"});
+    const h = document.createElement("div");
+    h.className = "shead"; h.textContent = T("loadingModels");
+    body.appendChild(h);
+    return;
+  }
+  const row = (label, hint, sel, prov, pick) => {
+    const b = document.createElement("button");
+    b.className = "pick mrow" + (sel ? " sel" : "");
+    b.innerHTML = `<span class="chkslot">${ico("check")}</span><span class="txt">`
+      + mqSpan("span", label) + (hint ? mqSpan("small", hint) : "") + `</span>`
+      + (prov ? HDOT() : "");
+    if(prov){ b.dataset.hprov = prov; b.classList.toggle("hdown", provDown(prov)); }
+    b.onclick = pick;
+    body.appendChild(b);
+  };
+  row(T("modelInUse"), state.model || "", !d.model, null, () => { d.model = null; goBack(); });
+  models.forEach(m => {
+    const sel = !!d.model && d.model.provider === m.provider && d.model.id === m.id;
+    row(m.name || m.id, m.contextWindow ? kilo(m.contextWindow) + " ctx" : "", sel, m.provider,
+      () => { if(sel) return goBack();
+        modelGuard(m.provider, m.name || m.id,
+          () => { d.model = {provider: m.provider, id: m.id}; goBack(); }); });
+  });
+}
+function paintSchedPick(page, body){
+  const d = schedDraft;
+  const rows = page === "schedFreq"
+    ? SCHED_KINDS.map(k => [k, T("f_" + k), d.schedule.kind === k])
+    : page === "schedNotify"
+    ? [["always", T("notifyAlways"), d.notify !== "fail"], ["fail", T("notifyFail"), d.notify === "fail"]]
+    : [["isolated", T("placeIso"), d.place === "isolated"]].concat(
+        (state.recent || []).map(r => [r.path, projName(r.path), samePath(r.path, d.place)]));
+  $("#sheetTitle").textContent = T(page);
+  rows.forEach(([v, label, sel]) => {
+    const b = document.createElement("button");
+    b.className = "pick mrow" + (sel ? " sel" : "");
+    b.innerHTML = `<span class="chkslot">${ico("check")}</span><span class="txt">`
+      + mqSpan("span", label) + (page === "schedPlace" && v !== "isolated"
+        ? mqSpan("small", v) : "") + `</span>`;
+    b.onclick = () => {
+      if(page === "schedFreq" && d.schedule.kind !== v){
+        d.schedule = {kind: v, at: d.schedule.at || "09:00"};
+        if(v === "once") d.schedule.date = schedTomorrow();
+        if(v === "hours") d.schedule.every = 3;
+        if(v === "weekly") d.schedule.days = [0, 1, 2, 3, 4];
+        if(v === "monthly") d.schedule.day = 1;
+      }
+      if(page === "schedNotify") d.notify = v;
+      if(page === "schedPlace") d.place = v;
+      goBack();
+    };
+    body.appendChild(b);
+  });
+}
+const SCHED_KINDS = ["once", "hours", "daily", "weekly", "monthly"];
+
 function maybeChats(){
   // el nombre de sesion cuenta: un /name no cambia el conjunto de
   // proyectos, pero deja las etiquetas de recientes viejas
@@ -6095,6 +6383,7 @@ $("#trashBtn").onclick = openTrash;
 $("#trashBack").onclick = closeTrash;
 
 function paintRail(){
+  paintScheds();
   const list = $("#recents"), rec = state.recent || [];
   $("#projHead").hidden = !rec.length;
   // con la lista vacia, anadir proyecto es LA accion; con proyectos ya
@@ -8310,7 +8599,7 @@ const STR = {
       compactQ:"Compact the context now?",
       compactB:"The conversation gets summarised. It cannot be undone.",
       clearqQ:"Drop the queued messages?",
-      restartQ:"Restart pi remote now?", restartNow:"Restart now", recommended:"Recommended", quizOther:"Something else", quizSkip:"Skip", quizSend:"Send", quizSkipped:"skipped", sendFile:"Send files", sendFileWarn:"This feature gives the agent instructions and a tool to send and show files in the conversation.", visuals:"Visuals", visualsWarn:"The agent gets one line of instructions to draw layouts and diagrams as SVG, shown as drawings in the chat. It adds no tool. Applies after restarting pi remote.", hideThink:"Hide reasoning", copySvg:"Copy SVG", svgCode:"SVG code", svgImage:"Rendered image", askUser:"Ask the user", askUserWarn:"The agent gets a tool to ask multiple-choice questions when a decision depends on a preference. Its description adds a few hundred tokens to every request. Applies after restarting pi remote.",
+      restartQ:"Restart pi remote now?", restartNow:"Restart now", recommended:"Recommended", quizOther:"Something else", quizSkip:"Skip", quizSend:"Send", quizSkipped:"skipped", sendFile:"Send files", sendFileWarn:"This feature gives the agent instructions and a tool to send and show files in the conversation.", visuals:"Visuals", visualsWarn:"The agent gets one line of instructions to draw layouts and diagrams as SVG, shown as drawings in the chat. It adds no tool. Applies after restarting pi remote.", schedFeature:"Scheduled tasks", schedWarn:"Prompts that run on their own at the time set, each in a pi of its own.\nPermission dialogs will be denied and noted.", schedHead:"Scheduled", newTask:"New task", editTask:"Edit task", schedName:"Name", schedPrompt:"What it should do", schedFreq:"Frequency", f_once:"Once", f_hours:"Every few hours", f_daily:"Daily", f_weekly:"Weekly", f_monthly:"Monthly", schedAt:"Time", schedFrom:"From", schedDate:"Date", schedEvery:"Every (hours)", schedDay:"Day of the month", schedPlace:"Place", placeIso:"Isolated", schedModel:"Model", modelInUse:"The one in use", schedNotify:"Notify", notifyAlways:"Always", notifyFail:"Only if it fails", schedNext:"Next: {t}", schedNone:"No more runs", schedPaused:"Paused", schedRunning:"Running", schedRunNow:"Run now", schedPause:"Pause", schedResume:"Resume", schedDelQ:"Delete this task?", st_ok:"Done", st_error:"Failed", st_timeout:"Time limit", st_model_down:"Model down", st_missed:"Skipped: PC off", st_busy:"Skipped: another running", hideThink:"Hide reasoning", copySvg:"Copy SVG", svgCode:"SVG code", svgImage:"Rendered image", askUser:"Ask the user", askUserWarn:"The agent gets a tool to ask multiple-choice questions when a decision depends on a preference. Its description adds a few hundred tokens to every request. Applies after restarting pi remote.",
       typeAnswer:"Type an answer", answered:"answered", askExpired:"closed without an answer", pkgMissing:"configured but not installed: pi loads nothing from it", instructions:"Instructions", notCreated:"not created", alsoLoaded:"Also loaded", editLbl:"Edit", deleteInstrQ:"Delete {name}?", deleteInstrB:"The file is deleted for good. Changes apply after restarting pi remote.", restartBusyQ:"The agent is busy", aggrAbort:"Aggressive abort", aggrAbortWarn:"When a stopped turn does not end within a few seconds, pi remote kills the processes started by the running tool. This frees an agent stuck on a hung or buggy tool that ignores the stop.", activate:"Activate", restartBusyB:"pi is still working on a turn. Wait for it to finish and restart then, or restart now: the turn and any command it started are cut off.", restartAnyway:"Restart anyway", waitLbl:"Wait", tools:"tool",
       fold:"collapse",
       thinking:"Thinking\u2026", thoughtFor:"Thought for {n} {u}",
@@ -8471,7 +8760,7 @@ const STR = {
       compactQ:"\u00bfCompactar el contexto ahora?",
       compactB:"La conversaci\u00f3n se resume. No se puede deshacer.",
       clearqQ:"\u00bfDescartar los mensajes en cola?",
-      restartQ:"\u00bfReiniciar pi remote ahora?", restartNow:"Reiniciar ahora", recommended:"Recomendado", quizOther:"Otra cosa", quizSkip:"Omitir", quizSend:"Enviar", quizSkipped:"omitida", sendFile:"Enviar ficheros", sendFileWarn:"Esta funci\u00f3n da instrucciones y una herramienta al agente para poder enviar y visualizar ficheros en la conversaci\u00f3n.", visuals:"Visuales", visualsWarn:"El agente recibe una línea de instrucciones para dibujar esquemas y diagramas en SVG, que el chat muestra como dibujos. No añade ninguna herramienta. Se aplica al reiniciar pi remote.", hideThink:"Ocultar razonamiento", copySvg:"Copiar SVG", svgCode:"Código SVG", svgImage:"Imagen renderizada", askUser:"Preguntar al usuario", askUserWarn:"El agente recibe una herramienta para hacer preguntas con opciones cuando una decisión depende de una preferencia. Su descripción añade unos cientos de tokens a cada petición. Se aplica al reiniciar pi remote.",
+      restartQ:"\u00bfReiniciar pi remote ahora?", restartNow:"Reiniciar ahora", recommended:"Recomendado", quizOther:"Otra cosa", quizSkip:"Omitir", quizSend:"Enviar", quizSkipped:"omitida", sendFile:"Enviar ficheros", sendFileWarn:"Esta funci\u00f3n da instrucciones y una herramienta al agente para poder enviar y visualizar ficheros en la conversaci\u00f3n.", visuals:"Visuales", visualsWarn:"El agente recibe una línea de instrucciones para dibujar esquemas y diagramas en SVG, que el chat muestra como dibujos. No añade ninguna herramienta. Se aplica al reiniciar pi remote.", schedFeature:"Tareas programadas", schedWarn:"Prompts que se ejecutan solos a la hora fijada, cada uno en su propio pi.\nLos diálogos de permiso serán denegados y anotados.", schedHead:"Programadas", newTask:"Nueva tarea", editTask:"Editar tarea", schedName:"Nombre", schedPrompt:"Qué debe hacer", schedFreq:"Frecuencia", f_once:"Una vez", f_hours:"Cada N horas", f_daily:"A diario", f_weekly:"Semanal", f_monthly:"Mensual", schedAt:"Hora", schedFrom:"Desde", schedDate:"Fecha", schedEvery:"Cada (horas)", schedDay:"Día del mes", schedPlace:"Lugar", placeIso:"Aislada", schedModel:"Modelo", modelInUse:"El que esté en uso", schedNotify:"Avisar", notifyAlways:"Siempre", notifyFail:"Solo si falla", schedNext:"Próxima: {t}", schedNone:"Sin más ejecuciones", schedPaused:"Pausada", schedRunning:"En marcha", schedRunNow:"Ejecutar ahora", schedPause:"Pausar", schedResume:"Reanudar", schedDelQ:"¿Borrar esta tarea?", st_ok:"Hecha", st_error:"Falló", st_timeout:"Tope de tiempo", st_model_down:"Modelo caído", st_missed:"Saltada: PC apagado", st_busy:"Saltada: otra en marcha", hideThink:"Ocultar razonamiento", copySvg:"Copiar SVG", svgCode:"Código SVG", svgImage:"Imagen renderizada", askUser:"Preguntar al usuario", askUserWarn:"El agente recibe una herramienta para hacer preguntas con opciones cuando una decisión depende de una preferencia. Su descripción añade unos cientos de tokens a cada petición. Se aplica al reiniciar pi remote.",
       typeAnswer:"Escribir respuesta", answered:"respondido", askExpired:"cerrada sin respuesta", pkgMissing:"configurado pero no instalado: pi no carga nada de \u00e9l", instructions:"Instrucciones", notCreated:"no creado", alsoLoaded:"Tambi\u00e9n se cargan", editLbl:"Editar", deleteInstrQ:"\u00bfEliminar {name}?", deleteInstrB:"El fichero se borra definitivamente. Los cambios se aplican al reiniciar pi remote.", restartBusyQ:"El agente est\u00e1 ocupado", aggrAbort:"Abort agresivo", aggrAbortWarn:"Si un turno detenido no termina en unos segundos, pi remote mata los procesos que lanz\u00f3 la herramienta en curso. As\u00ed se libera un agente atascado en una herramienta colgada o con fallos que ignora la orden de parar.", activate:"Activar", restartBusyB:"pi sigue trabajando en un turno. Espera a que termine y reinicia entonces, o reinicia ya: el turno y cualquier comando que haya lanzado se cortan.", restartAnyway:"Reiniciar igualmente", waitLbl:"Esperar",
       tools:"herramienta", fold:"plegar", output:"salida", noOutput:"sin salida",
       command:"comando", pasted:"Texto pegado {n} líneas", prefilling:"prefilling",
@@ -8632,7 +8921,7 @@ const STR = {
       compactQ:"Kontext jetzt kompaktieren?",
       compactB:"Das Gespr\u00e4ch wird zusammengefasst. Das l\u00e4sst sich nicht r\u00fcckg\u00e4ngig machen.",
       clearqQ:"Nachrichten in der Warteschlange verwerfen?",
-      restartQ:"pi remote jetzt neu starten?", restartNow:"Jetzt neu starten", recommended:"Empfohlen", quizOther:"Etwas anderes", quizSkip:"Überspringen", quizSend:"Senden", quizSkipped:"übersprungen", sendFile:"Dateien senden", sendFileWarn:"Diese Funktion gibt dem Agenten Anweisungen und ein Werkzeug, um Dateien im Gespr\u00e4ch zu senden und anzuzeigen.", visuals:"Grafiken", visualsWarn:"Der Agent erhält eine Zeile Anweisungen, um Schemata und Diagramme als SVG zu zeichnen, die der Chat als Grafik zeigt. Es kommt kein Werkzeug hinzu. Wird nach dem Neustart von pi remote wirksam.", hideThink:"Überlegung ausblenden", copySvg:"SVG kopieren", svgCode:"SVG-Code", svgImage:"Gerendertes Bild", askUser:"Nutzer fragen", askUserWarn:"Der Agent erhält ein Werkzeug, um Auswahlfragen zu stellen, wenn eine Entscheidung von einer Vorliebe abhängt. Seine Beschreibung fügt jeder Anfrage einige hundert Tokens hinzu. Wird nach dem Neustart von pi remote wirksam.",
+      restartQ:"pi remote jetzt neu starten?", restartNow:"Jetzt neu starten", recommended:"Empfohlen", quizOther:"Etwas anderes", quizSkip:"Überspringen", quizSend:"Senden", quizSkipped:"übersprungen", sendFile:"Dateien senden", sendFileWarn:"Diese Funktion gibt dem Agenten Anweisungen und ein Werkzeug, um Dateien im Gespr\u00e4ch zu senden und anzuzeigen.", visuals:"Grafiken", visualsWarn:"Der Agent erhält eine Zeile Anweisungen, um Schemata und Diagramme als SVG zu zeichnen, die der Chat als Grafik zeigt. Es kommt kein Werkzeug hinzu. Wird nach dem Neustart von pi remote wirksam.", schedFeature:"Geplante Aufgaben", schedWarn:"Prompts, die zur festgelegten Zeit von selbst laufen, jeder in einem eigenen pi.\nBerechtigungsdialoge werden abgelehnt und vermerkt.", schedHead:"Geplant", newTask:"Neue Aufgabe", editTask:"Aufgabe bearbeiten", schedName:"Name", schedPrompt:"Was zu tun ist", schedFreq:"Häufigkeit", f_once:"Einmal", f_hours:"Alle paar Stunden", f_daily:"Täglich", f_weekly:"Wöchentlich", f_monthly:"Monatlich", schedAt:"Uhrzeit", schedFrom:"Ab", schedDate:"Datum", schedEvery:"Alle (Stunden)", schedDay:"Tag des Monats", schedPlace:"Ort", placeIso:"Isoliert", schedModel:"Modell", modelInUse:"Das aktuell genutzte", schedNotify:"Benachrichtigen", notifyAlways:"Immer", notifyFail:"Nur bei Fehler", schedNext:"Nächste: {t}", schedNone:"Keine weiteren Läufe", schedPaused:"Pausiert", schedRunning:"Läuft", schedRunNow:"Jetzt ausführen", schedPause:"Pausieren", schedResume:"Fortsetzen", schedDelQ:"Diese Aufgabe löschen?", st_ok:"Erledigt", st_error:"Fehlgeschlagen", st_timeout:"Zeitlimit", st_model_down:"Modell nicht erreichbar", st_missed:"Übersprungen: PC aus", st_busy:"Übersprungen: andere läuft", hideThink:"Überlegung ausblenden", copySvg:"SVG kopieren", svgCode:"SVG-Code", svgImage:"Gerendertes Bild", askUser:"Nutzer fragen", askUserWarn:"Der Agent erhält ein Werkzeug, um Auswahlfragen zu stellen, wenn eine Entscheidung von einer Vorliebe abhängt. Seine Beschreibung fügt jeder Anfrage einige hundert Tokens hinzu. Wird nach dem Neustart von pi remote wirksam.",
       typeAnswer:"Antwort eingeben", answered:"beantwortet", askExpired:"ohne Antwort geschlossen", pkgMissing:"konfiguriert, aber nicht installiert: pi l\u00e4dt nichts daraus", instructions:"Anweisungen", notCreated:"nicht erstellt", alsoLoaded:"Ebenfalls geladen", editLbl:"Bearbeiten", deleteInstrQ:"{name} l\u00f6schen?", deleteInstrB:"Die Datei wird endg\u00fcltig gel\u00f6scht. \u00c4nderungen gelten nach dem Neustart von pi remote.", restartBusyQ:"Der Agent ist besch\u00e4ftigt", aggrAbort:"Aggressiver Abbruch", aggrAbortWarn:"Wenn ein gestoppter Vorgang nicht innerhalb weniger Sekunden endet, beendet pi remote die Prozesse, die das laufende Werkzeug gestartet hat. So wird ein Agent frei, der an einem h\u00e4ngenden oder fehlerhaften Werkzeug festh\u00e4ngt, das das Stoppen ignoriert.", activate:"Aktivieren", restartBusyB:"pi arbeitet noch an einem Vorgang. Warte, bis er fertig ist, und starte dann neu, oder starte jetzt neu: der Vorgang und alle gestarteten Befehle werden abgebrochen.", restartAnyway:"Trotzdem neu starten", waitLbl:"Warten",
       tools:"Werkzeug", fold:"einklappen", output:"Ausgabe",
       noOutput:"keine Ausgabe", command:"Befehl",
@@ -8794,7 +9083,7 @@ const STR = {
       compactQ:"Compacter le contexte maintenant ?",
       compactB:"La conversation sera r\u00e9sum\u00e9e. Irr\u00e9versible.",
       clearqQ:"Vider les messages en file d'attente ?",
-      restartQ:"Red\u00e9marrer pi remote maintenant ?", restartNow:"Redémarrer maintenant", recommended:"Recommandé", quizOther:"Autre chose", quizSkip:"Passer", quizSend:"Envoyer", quizSkipped:"passée", sendFile:"Envoyer des fichiers", sendFileWarn:"Cette fonction donne \u00e0 l\u2019agent des instructions et un outil pour envoyer et afficher des fichiers dans la conversation.", visuals:"Visuels", visualsWarn:"L’agent reçoit une ligne d’instructions pour dessiner schémas et diagrammes en SVG, affichés comme dessins dans la conversation. Aucun outil n’est ajouté. S’applique au redémarrage de pi remote.", hideThink:"Masquer le raisonnement", copySvg:"Copier le SVG", svgCode:"Code SVG", svgImage:"Image rendue", askUser:"Interroger l’utilisateur", askUserWarn:"L’agent reçoit un outil pour poser des questions à choix lorsqu’une décision dépend d’une préférence. Sa description ajoute quelques centaines de tokens à chaque requête. S’applique au redémarrage de pi remote.",
+      restartQ:"Red\u00e9marrer pi remote maintenant ?", restartNow:"Redémarrer maintenant", recommended:"Recommandé", quizOther:"Autre chose", quizSkip:"Passer", quizSend:"Envoyer", quizSkipped:"passée", sendFile:"Envoyer des fichiers", sendFileWarn:"Cette fonction donne \u00e0 l\u2019agent des instructions et un outil pour envoyer et afficher des fichiers dans la conversation.", visuals:"Visuels", visualsWarn:"L’agent reçoit une ligne d’instructions pour dessiner schémas et diagrammes en SVG, affichés comme dessins dans la conversation. Aucun outil n’est ajouté. S’applique au redémarrage de pi remote.", schedFeature:"Tâches planifiées", schedWarn:"Des prompts qui s’exécutent seuls à l’heure choisie, chacun dans son propre pi.\nLes demandes d’autorisation seront refusées et notées.", schedHead:"Planifiées", newTask:"Nouvelle tâche", editTask:"Modifier la tâche", schedName:"Nom", schedPrompt:"Ce qu’elle doit faire", schedFreq:"Fréquence", f_once:"Une fois", f_hours:"Toutes les N heures", f_daily:"Tous les jours", f_weekly:"Hebdomadaire", f_monthly:"Mensuel", schedAt:"Heure", schedFrom:"À partir de", schedDate:"Date", schedEvery:"Toutes les (heures)", schedDay:"Jour du mois", schedPlace:"Lieu", placeIso:"Isolée", schedModel:"Modèle", modelInUse:"Celui en cours", schedNotify:"Prévenir", notifyAlways:"Toujours", notifyFail:"Seulement en cas d’échec", schedNext:"Prochaine : {t}", schedNone:"Plus d’exécution prévue", schedPaused:"En pause", schedRunning:"En cours", schedRunNow:"Exécuter maintenant", schedPause:"Mettre en pause", schedResume:"Reprendre", schedDelQ:"Supprimer cette tâche ?", st_ok:"Faite", st_error:"Échec", st_timeout:"Délai dépassé", st_model_down:"Modèle injoignable", st_missed:"Sautée : PC éteint", st_busy:"Sautée : une autre en cours", hideThink:"Masquer le raisonnement", copySvg:"Copier le SVG", svgCode:"Code SVG", svgImage:"Image rendue", askUser:"Interroger l’utilisateur", askUserWarn:"L’agent reçoit un outil pour poser des questions à choix lorsqu’une décision dépend d’une préférence. Sa description ajoute quelques centaines de tokens à chaque requête. S’applique au redémarrage de pi remote.",
       typeAnswer:"Saisir une r\u00e9ponse", answered:"r\u00e9pondu", askExpired:"ferm\u00e9e sans r\u00e9ponse", pkgMissing:"configur\u00e9 mais non install\u00e9 : pi n\u2019en charge rien", instructions:"Instructions", notCreated:"non cr\u00e9\u00e9", alsoLoaded:"\u00c9galement charg\u00e9s", editLbl:"Modifier", deleteInstrQ:"Supprimer {name} ?", deleteInstrB:"Le fichier est supprim\u00e9 d\u00e9finitivement. Les modifications s\u2019appliquent au red\u00e9marrage de pi remote.", restartBusyQ:"L\u2019agent est occup\u00e9", aggrAbort:"Arr\u00eat agressif", aggrAbortWarn:"Si un tour arr\u00eat\u00e9 ne se termine pas en quelques secondes, pi remote tue les processus lanc\u00e9s par l\u2019outil en cours. Cela lib\u00e8re un agent bloqu\u00e9 sur un outil fig\u00e9 ou d\u00e9faillant qui ignore l\u2019arr\u00eat.", activate:"Activer", restartBusyB:"pi travaille encore sur un tour. Attendez qu\u2019il se termine pour red\u00e9marrer, ou red\u00e9marrez maintenant : le tour et les commandes lanc\u00e9es sont interrompus.", restartAnyway:"Red\u00e9marrer quand m\u00eame", waitLbl:"Attendre",
       tools:"Outil", fold:"replier", output:"sortie",
       noOutput:"aucune sortie", command:"commande",
@@ -8955,7 +9244,7 @@ const STR = {
       compactQ:"Compactar o contexto agora?",
       compactB:"A conversa ser\u00e1 resumida. N\u00e3o se desfaz.",
       clearqQ:"Descartar as mensagens na fila?",
-      restartQ:"Reiniciar o pi remote agora?", restartNow:"Reiniciar agora", recommended:"Recomendado", quizOther:"Outra coisa", quizSkip:"Omitir", quizSend:"Enviar", quizSkipped:"omitida", sendFile:"Enviar ficheiros", sendFileWarn:"Esta fun\u00e7\u00e3o d\u00e1 ao agente instru\u00e7\u00f5es e uma ferramenta para enviar e visualizar ficheiros na conversa.", visuals:"Visuais", visualsWarn:"O agente recebe uma linha de instruções para desenhar esquemas e diagramas em SVG, que a conversa mostra como desenhos. Não acrescenta nenhuma ferramenta. Aplica-se ao reiniciar o pi remote.", hideThink:"Ocultar raciocínio", copySvg:"Copiar SVG", svgCode:"Código SVG", svgImage:"Imagem renderizada", askUser:"Perguntar ao utilizador", askUserWarn:"O agente recebe uma ferramenta para fazer perguntas com opções quando uma decisão depende de uma preferência. A sua descrição acrescenta algumas centenas de tokens a cada pedido. Aplica-se ao reiniciar o pi remote.",
+      restartQ:"Reiniciar o pi remote agora?", restartNow:"Reiniciar agora", recommended:"Recomendado", quizOther:"Outra coisa", quizSkip:"Omitir", quizSend:"Enviar", quizSkipped:"omitida", sendFile:"Enviar ficheiros", sendFileWarn:"Esta fun\u00e7\u00e3o d\u00e1 ao agente instru\u00e7\u00f5es e uma ferramenta para enviar e visualizar ficheiros na conversa.", visuals:"Visuais", visualsWarn:"O agente recebe uma linha de instruções para desenhar esquemas e diagramas em SVG, que a conversa mostra como desenhos. Não acrescenta nenhuma ferramenta. Aplica-se ao reiniciar o pi remote.", schedFeature:"Tarefas agendadas", schedWarn:"Prompts que correm sozinhos à hora marcada, cada um no seu próprio pi.\nOs pedidos de permissão serão recusados e anotados.", schedHead:"Agendadas", newTask:"Nova tarefa", editTask:"Editar tarefa", schedName:"Nome", schedPrompt:"O que deve fazer", schedFreq:"Frequência", f_once:"Uma vez", f_hours:"A cada N horas", f_daily:"Diariamente", f_weekly:"Semanal", f_monthly:"Mensal", schedAt:"Hora", schedFrom:"A partir de", schedDate:"Data", schedEvery:"A cada (horas)", schedDay:"Dia do mês", schedPlace:"Local", placeIso:"Isolada", schedModel:"Modelo", modelInUse:"O que estiver em uso", schedNotify:"Avisar", notifyAlways:"Sempre", notifyFail:"Só se falhar", schedNext:"Próxima: {t}", schedNone:"Sem mais execuções", schedPaused:"Em pausa", schedRunning:"Em curso", schedRunNow:"Executar agora", schedPause:"Pausar", schedResume:"Retomar", schedDelQ:"Apagar esta tarefa?", st_ok:"Feita", st_error:"Falhou", st_timeout:"Tempo esgotado", st_model_down:"Modelo em baixo", st_missed:"Saltada: PC desligado", st_busy:"Saltada: outra em curso", hideThink:"Ocultar raciocínio", copySvg:"Copiar SVG", svgCode:"Código SVG", svgImage:"Imagem renderizada", askUser:"Perguntar ao utilizador", askUserWarn:"O agente recebe uma ferramenta para fazer perguntas com opções quando uma decisão depende de uma preferência. A sua descrição acrescenta algumas centenas de tokens a cada pedido. Aplica-se ao reiniciar o pi remote.",
       typeAnswer:"Digite a resposta", answered:"respondido", askExpired:"fechada sem resposta", pkgMissing:"configurado mas n\u00e3o instalado: o pi n\u00e3o carrega nada dele", instructions:"Instru\u00e7\u00f5es", notCreated:"n\u00e3o criado", alsoLoaded:"Tamb\u00e9m carregados", editLbl:"Editar", deleteInstrQ:"Eliminar {name}?", deleteInstrB:"O ficheiro \u00e9 apagado definitivamente. As altera\u00e7\u00f5es aplicam-se ao reiniciar o pi remote.", restartBusyQ:"O agente est\u00e1 ocupado", aggrAbort:"Abortar agressivo", aggrAbortWarn:"Se um turno parado n\u00e3o terminar em poucos segundos, o pi remote mata os processos lan\u00e7ados pela ferramenta em curso. Assim liberta um agente preso numa ferramenta bloqueada ou com falhas que ignora a ordem de parar.", activate:"Ativar", restartBusyB:"O pi ainda est\u00e1 a trabalhar num turno. Espere que termine e reinicie depois, ou reinicie j\u00e1: o turno e os comandos que lan\u00e7ou s\u00e3o interrompidos.", restartAnyway:"Reiniciar mesmo assim", waitLbl:"Esperar",
       tools:"Ferramenta", fold:"recolher", output:"sa\u00edda",
       noOutput:"sem sa\u00edda", command:"comando",
@@ -9111,7 +9400,7 @@ const STR = {
       compactQ:"现在压缩上下文？",
       compactB:"对话将被摘要化。不可撤销。",
       clearqQ:"丢弃排队中的消息？",
-      restartQ:"现在重启 pi remote？", restartNow:"立即重启", recommended:"推荐", quizOther:"其他", quizSkip:"跳过", quizSend:"发送", quizSkipped:"已跳过", sendFile:"\u53d1\u9001\u6587\u4ef6", sendFileWarn:"\u6b64\u529f\u80fd\u4e3a\u4ee3\u7406\u63d0\u4f9b\u6307\u4ee4\u548c\u5de5\u5177\uff0c\u4ee5\u4fbf\u5728\u5bf9\u8bdd\u4e2d\u53d1\u9001\u548c\u67e5\u770b\u6587\u4ef6\u3002", visuals:"可视化", visualsWarn:"代理会获得一行指令，用 SVG 绘制示意图和图表，并在对话中显示为图形。不会添加任何工具。重启 pi remote 后生效。", hideThink:"隐藏推理", copySvg:"复制 SVG", svgCode:"SVG 代码", svgImage:"渲染图像", askUser:"询问用户", askUserWarn:"代理将获得一个工具，在决策取决于偏好时提出选择题。其描述会为每次请求增加几百个 token。重启 pi remote 后生效。",
+      restartQ:"现在重启 pi remote？", restartNow:"立即重启", recommended:"推荐", quizOther:"其他", quizSkip:"跳过", quizSend:"发送", quizSkipped:"已跳过", sendFile:"\u53d1\u9001\u6587\u4ef6", sendFileWarn:"\u6b64\u529f\u80fd\u4e3a\u4ee3\u7406\u63d0\u4f9b\u6307\u4ee4\u548c\u5de5\u5177\uff0c\u4ee5\u4fbf\u5728\u5bf9\u8bdd\u4e2d\u53d1\u9001\u548c\u67e5\u770b\u6587\u4ef6\u3002", visuals:"可视化", visualsWarn:"代理会获得一行指令，用 SVG 绘制示意图和图表，并在对话中显示为图形。不会添加任何工具。重启 pi remote 后生效。", schedFeature:"定时任务", schedWarn:"在设定时间自动运行的提示，每个都在独立的 pi 中运行。\n权限对话框将被拒绝并记录。", schedHead:"定时", newTask:"新建任务", editTask:"编辑任务", schedName:"名称", schedPrompt:"要做什么", schedFreq:"频率", f_once:"一次", f_hours:"每隔几小时", f_daily:"每天", f_weekly:"每周", f_monthly:"每月", schedAt:"时间", schedFrom:"起始时间", schedDate:"日期", schedEvery:"间隔（小时）", schedDay:"每月几号", schedPlace:"位置", placeIso:"隔离", schedModel:"模型", modelInUse:"当前使用的模型", schedNotify:"通知", notifyAlways:"总是", notifyFail:"仅失败时", schedNext:"下次：{t}", schedNone:"不再运行", schedPaused:"已暂停", schedRunning:"运行中", schedRunNow:"立即运行", schedPause:"暂停", schedResume:"恢复", schedDelQ:"删除此任务？", st_ok:"已完成", st_error:"失败", st_timeout:"超时", st_model_down:"模型无响应", st_missed:"已跳过：电脑关机", st_busy:"已跳过：另一任务运行中", hideThink:"隐藏推理", copySvg:"复制 SVG", svgCode:"SVG 代码", svgImage:"渲染图像", askUser:"询问用户", askUserWarn:"代理将获得一个工具，在决策取决于偏好时提出选择题。其描述会为每次请求增加几百个 token。重启 pi remote 后生效。",
       typeAnswer:"输入回答", answered:"已回答", askExpired:"未回答，已关闭", pkgMissing:"已配置但未安装：pi 不会加载其中任何内容", instructions:"指令", notCreated:"未创建", alsoLoaded:"同时加载", editLbl:"编辑", deleteInstrQ:"删除 {name}？", deleteInstrB:"文件将被永久删除。更改将在重启 pi remote 后生效。", restartBusyQ:"代理正忙", aggrAbort:"强制中止", aggrAbortWarn:"停止某轮后若几秒内仍未结束，pi remote 会结束当前工具启动的进程。这样可以解放卡在无响应或有缺陷、忽略停止指令的工具上的代理。", activate:"启用", restartBusyB:"pi 仍在处理当前轮次。可以等待其结束后再重启，也可以立即重启：当前轮次及其启动的命令都会被中断。", restartAnyway:"仍然重启", waitLbl:"等待",
       tools:"工具", fold:"收起", output:"输出",
       noOutput:"无输出", command:"命令",
@@ -9564,7 +9853,8 @@ zh:["琢磨中","摆弄中","比划中","拨弄中","打磨中","捣鼓中","雕
 /* notes come from the bridge as a key plus values, so they can be said
    in either language. an unknown key falls back to its english text. */
 const NOTES = {
-  en:{pi_stdin:"pi is not accepting input: {err}",
+  en:{sched_ok:"⏱ {name} done. {line}", sched_error:"⏱ {name} failed. {line}", sched_timeout:"⏱ {name} hit the time limit.", sched_model_down:"⏱ {name} could not run: the model does not respond.", sched_busy:"A task is already running.", 
+      pi_stdin:"pi is not accepting input: {err}",
       pi_exited:"pi exited. reopen the project.",
       not_folder:"not a folder: {path}",
       start_failed:"could not start pi: {err}",
@@ -9589,7 +9879,8 @@ const NOTES = {
       del_failed:"could not move the session",
       read_only:"read only: set PI_WEB_TOKEN to run anything",
       dropped_ask:"{n} approval request was dropped: that pi is gone"},
-  es:{pi_stdin:"pi no acepta entrada: {err}",
+  es:{sched_ok:"⏱ {name} hecha. {line}", sched_error:"⏱ {name} falló. {line}", sched_timeout:"⏱ {name} llegó al tope de tiempo.", sched_model_down:"⏱ {name} no se pudo hacer: el modelo no responde.", sched_busy:"Ya hay una tarea en marcha.", 
+      pi_stdin:"pi no acepta entrada: {err}",
       pi_exited:"pi ha salido. vuelve a abrir el proyecto.",
       not_folder:"no es una carpeta: {path}",
       start_failed:"no se pudo arrancar pi: {err}",
@@ -9614,7 +9905,8 @@ const NOTES = {
       del_failed:"no se pudo mover la sesi\u00f3n",
       read_only:"solo lectura: pon PI_WEB_TOKEN para poder ejecutar",
       dropped_ask:"{n} petici\u00f3n de permiso descartada: ese pi ya no existe"},
-  de:{pi_stdin:"pi akzeptiert keine Eingabe: {err}",
+  de:{sched_ok:"⏱ {name} erledigt. {line}", sched_error:"⏱ {name} fehlgeschlagen. {line}", sched_timeout:"⏱ {name} hat das Zeitlimit erreicht.", sched_model_down:"⏱ {name} konnte nicht laufen: das Modell antwortet nicht.", sched_busy:"Es läuft bereits eine Aufgabe.", 
+      pi_stdin:"pi akzeptiert keine Eingabe: {err}",
       pi_exited:"pi wurde beendet. Projekt erneut \u00f6ffnen.",
       not_folder:"kein Ordner: {path}",
       start_failed:"pi konnte nicht gestartet werden: {err}",
@@ -9639,7 +9931,8 @@ const NOTES = {
       del_failed:"Die Sitzung konnte nicht verschoben werden",
       read_only:"nur Lesezugriff: PI_WEB_TOKEN setzen, um etwas auszuf\u00fchren",
       dropped_ask:"{n} Freigabeanfrage verworfen: dieser pi ist weg"},
-  fr:{pi_stdin:"pi n'accepte plus l'entr\u00e9e : {err}",
+  fr:{sched_ok:"⏱ {name} faite. {line}", sched_error:"⏱ {name} a échoué. {line}", sched_timeout:"⏱ {name} a dépassé le délai.", sched_model_down:"⏱ {name} n’a pas pu s’exécuter : le modèle ne répond pas.", sched_busy:"Une tâche est déjà en cours.", 
+      pi_stdin:"pi n'accepte plus l'entr\u00e9e : {err}",
       pi_exited:"pi s'est arr\u00e9t\u00e9. Rouvrir le projet.",
       not_folder:"pas un dossier : {path}",
       start_failed:"impossible de d\u00e9marrer pi : {err}",
@@ -9664,7 +9957,8 @@ const NOTES = {
       del_failed:"impossible de d\u00e9placer la session",
       read_only:"lecture seule : d\u00e9finissez PI_WEB_TOKEN pour agir",
       dropped_ask:"{n} demande(s) d'autorisation abandonn\u00e9e(s) : ce pi n'existe plus"},
-  pt:{pi_stdin:"o pi j\u00e1 n\u00e3o aceita entrada: {err}",
+  pt:{sched_ok:"⏱ {name} feita. {line}", sched_error:"⏱ {name} falhou. {line}", sched_timeout:"⏱ {name} esgotou o tempo.", sched_model_down:"⏱ {name} não pôde correr: o modelo não responde.", sched_busy:"Já há uma tarefa em curso.", 
+      pi_stdin:"o pi j\u00e1 n\u00e3o aceita entrada: {err}",
       pi_exited:"o pi terminou. Reabra o projeto.",
       not_folder:"n\u00e3o \u00e9 uma pasta: {path}",
       start_failed:"n\u00e3o foi poss\u00edvel iniciar o pi: {err}",
@@ -9689,7 +9983,8 @@ const NOTES = {
       del_failed:"n\u00e3o foi poss\u00edvel mover a sess\u00e3o",
       read_only:"s\u00f3 leitura: defina PI_WEB_TOKEN para agir",
       dropped_ask:"{n} pedido(s) de permiss\u00e3o descartado(s): esse pi j\u00e1 n\u00e3o existe"},
-  zh:{pi_stdin:"pi 不接受输入：{err}",
+  zh:{sched_ok:"⏱ {name} 已完成。{line}", sched_error:"⏱ {name} 失败。{line}", sched_timeout:"⏱ {name} 超时。", sched_model_down:"⏱ {name} 无法运行：模型无响应。", sched_busy:"已有任务在运行。", 
+      pi_stdin:"pi 不接受输入：{err}",
       pi_exited:"pi 已退出。重新打开项目。",
       not_folder:"不是文件夹：{path}",
       start_failed:"无法启动 pi：{err}",
@@ -11242,6 +11537,26 @@ function paintSheet(page){
     };
     body.appendChild(vcard);
 
+    // tareas programadas: sin reinicio (el reloj es del puente)
+    const schcard = document.createElement("div");
+    schcard.className = "fcard";
+    schcard.innerHTML = `<div class="frow"><div class="ftext">`
+      + `<div class="flbl">${esc(T("schedFeature"))}</div></div>`
+      + `<button class="sw" role="switch" aria-label="${esc(T("schedFeature"))}"`
+      + ` aria-checked="${!!state.schedOn}"><span class="knob"></span></button>`;
+    const schsw = schcard.querySelector(".sw");
+    schsw.id = "schedSw";
+    schsw.onclick = () => {
+      const on = schsw.getAttribute("aria-checked") !== "true";
+      const go = () => { schsw.setAttribute("aria-checked", String(on));
+                         send({type: "sched_set", on}); };
+      if(!on) return go();
+      openModal(T("schedFeature"), T("schedWarn").split("\n")
+        .map(s => "<p>" + esc(s) + "</p>").join(""), go,
+                {ok: T("activate"), plain: true});
+    };
+    body.appendChild(schcard);
+
     // tareas en segundo plano: apagado, basico (bg_run y compania) o
     // avanzado (ademas bg_watch). Aplica al reiniciar; al encender se mira
     // primero como quedan los permisos
@@ -11523,6 +11838,10 @@ function paintSheet(page){
     paintProvForm(page);
     return;
   }
+  if(page === "schedEdit" && schedDraft) return paintSchedEdit(body);
+  if(page === "schedModel" && schedDraft) return paintSchedModel(body);
+  if((page === "schedFreq" || page === "schedPlace" || page === "schedNotify") && schedDraft)
+    return paintSchedPick(page, body);
   if(page === "provPick"){
     // destino del modelo nuevo: lo que pi enumera se elige, no se adivina
     $("#sheetTitle").textContent = T("provider");
@@ -15077,13 +15396,19 @@ function onRpc(m){
     // /model, que no fija sheetPage, cae al picker rapido de siempre
     if($("#sheet").classList.contains("open")
        && (sheetPage === "model" || sheetPage === "modelList"
-           || sheetPage === "models" || sheetPage === "projmodel"))
+           || sheetPage === "models" || sheetPage === "projmodel"
+           || sheetPage === "schedModel"))
       return paintSheet(sheetPage);
     return sheet("model", models.map(x=>({
       label:x.name || x.id, hint:`${x.provider}  ·  ${kilo(x.contextWindow||0)} ctx`,
       prov:x.provider,
       run:()=>modelGuard(x.provider, x.name || x.id,
         ()=>send({type:"set_model", provider:x.provider, modelId:x.id}))})));
+  }
+  if(m.command === "sched_save"){
+    if(d.error) return note(d.error);
+    if(sheetPage === "schedEdit") $("#sheet").classList.remove("open");
+    return;
   }
   if(m.command === "get_available_thinking_levels"){
     thinkLevels = d.levels || [];
