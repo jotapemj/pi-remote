@@ -236,7 +236,8 @@ async def main():
                 json.dumps(tid), json.dumps(tid)))
             print("  permiso:", dn)
             checks.append(("dialogo de permiso: denegado y anotado",
-                           dn["status"] == "ok" and dn["denied"] == ["Allow dangerous command?"]))
+                           dn["status"] == "ok" and dn["denied"] == [{"title": "Allow dangerous command?",
+                           "tool": "bash", "subject": "rm -rf ./build 2>/dev/null"}]))
 
             # modelo caido: no se lanza y el aviso lo dice
             models.write_text(json.dumps({"providers": {"swift": {

@@ -776,6 +776,9 @@ for line in sys.stdin:
                          daemon=True).start()
     elif t == "extension_ui_response":
         out({"type": "response", "command": "ui", "success": True})
+        if os.environ.get("PI_FAKE_UI_LOG"):      # que contesto quien manda
+            with open(os.environ["PI_FAKE_UI_LOG"], "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(cmd) + "\n")
         if str(cmd.get("id")).startswith("uuid-q"):   # el probe lee lo que llego a pi
             out({"type": "extension_ui_request", "id": "n-q",
                  "method": "notify",

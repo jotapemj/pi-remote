@@ -108,6 +108,68 @@ async def main():
                 ("y no usa new Notification en ese caso", nsw[2] is None),
             ]
 
+            # caso 3d: fin de una tarea programada (nota sched_*) por el
+            # socket, oculta -> aviso con su nombre, estado y linea; al
+            # tocarlo (respaldo) abre la ficha de la tarea
+            await js("Object.defineProperty(navigator,'serviceWorker',"
+                     "{value:undefined,configurable:true});"
+                     " state.schedOn=true; state.schedules=[{id:'t9',name:'Noticias',"
+                     "  prompt:'x',schedule:{kind:'daily',at:'09:00'},enabled:true,"
+                     "  notify:'always',runs:[]}]; paintScheds();"
+                     " window.__n=null;"
+                     " Object.defineProperty(document,'hidden',"
+                     "{value:true,configurable:true});"
+                     " ws.onmessage({data: JSON.stringify({type:'item', item:{id:900,"
+                     "  kind:'note', level:'warn', key:'sched_model_down',"
+                     "  args:{name:'Noticias', id:'t9', line:''}, text:'x'}})})")
+            await asyncio.sleep(0.1)
+            n3d = await js("window.__n && [window.__n.t, window.__n.o.body,"
+                           " window.__n.o.tag, window.__n.o.data.sched]")
+            print("  tarea: %s" % (n3d,))
+            checks += [
+                ("fin de tarea oculta: notifica con su nombre",
+                 bool(n3d) and n3d[0] == "Noticias"),
+                ("cuerpo con el estado de la tarea",
+                 bool(n3d) and "Modelo caído" in n3d[1]),
+                ("etiqueta por tarea y dato para abrirla",
+                 bool(n3d) and n3d[2] == "pi-sched-t9" and n3d[3] == "t9"),
+            ]
+            await js("window.__n=null;"
+                     " ws.onmessage({data: JSON.stringify({type:'item', item:{id:901,"
+                     "  kind:'note', level:'info', key:'sched_ok',"
+                     "  args:{name:'Noticias', id:'t9', line:'Resumen enviado'},"
+                     "  text:'x'}})})")
+            await asyncio.sleep(0.1)
+            n3e = await js("window.__n && window.__n.o.body")
+            checks.append(("hecha: estado y primera linea",
+                           n3e == "Hecha · Resumen enviado"))
+            # tocar la notificacion: abre la ficha de la tarea
+            await js("$('#sheet').classList.remove('open');"
+                     " notifyFallback('Noticias', {body:'x', data:{sched:'t9'}})")
+            await js("window.Notification=function(t,o){window.__n={t:t,o:o,"
+                     " self:this};}; window.Notification.permission='granted';")
+            await js("notifyFallback('Noticias', {body:'x', data:{sched:'t9'}});"
+                     " window.__n.self.close=function(){}; window.__n.self.onclick()")
+            await asyncio.sleep(0.3)
+            op = await js("[$('#sheet').classList.contains('open'), sheetHome,"
+                          " schedTaskId]")
+            print("  abrir: %s" % (op,))
+            checks.append(("tocar el aviso abre la ficha de la tarea",
+                           op == [True, "schedTask", "t9"]))
+            await js("$('#sheet').classList.remove('open');"
+                     " window.Notification=function(t,o){window.__n={t:t,o:o};};"
+                     " window.Notification.permission='granted';")
+            # visible: la tarea no avisa
+            await js("window.__n=null;"
+                     " Object.defineProperty(document,'hidden',"
+                     "{value:false,configurable:true});"
+                     " ws.onmessage({data: JSON.stringify({type:'item', item:{id:902,"
+                     "  kind:'note', level:'info', key:'sched_ok',"
+                     "  args:{name:'Noticias', id:'t9', line:''}, text:'x'}})})")
+            await asyncio.sleep(0.1)
+            checks.append(("tarea con la pestana visible: sin aviso",
+                           await js("window.__n") is None))
+
             # caso 4: pestana visible -> NO notifica
             await js("window.__n=null;"
                      " Object.defineProperty(document,'hidden',"

@@ -4624,6 +4624,11 @@ def is_chat(cwd):
     return bool(cwd) and same_path(cwd, CHAT_DIR)
 
 
+def is_task(cwd):
+    """La carpeta de las tareas aisladas: se abre con el mismo pi ligero."""
+    return bool(cwd) and same_path(cwd, TASK_DIR)
+
+
 CHAT_SYSTEM = """You are a helpful, knowledgeable assistant in an ordinary chat.
 This is not a coding session: there is no project, and you have no access to
 the user's files or shell.
@@ -4769,6 +4774,8 @@ class Bridge:
             # chats: la carpeta (el cliente la reconoce en recientes y
             # busqueda), si lo abierto es un chat y si es incognito
             "chatDir": str(CHAT_DIR), "chat": False, "incognito": False,
+            "taskDir": str(TASK_DIR), "task": False,
+            "schedReadOnly": pi_sched.read_only_rules(),   # preset del editor
             # settings y confianza del proyecto abierto: procedencia del
             # readout (Global/Proyecto) y pagina de ajustes por proyecto
             "projSettings": {}, "projTrusted": False,
@@ -4854,9 +4861,12 @@ class Bridge:
         The chats folder starts a light pi (`chat_args`); `incognito` = a chat
         that is never saved.
         """
-        chat = is_chat(cwd)
+        chat, task = is_chat(cwd), is_task(cwd)
         if chat:
             CHAT_DIR.mkdir(parents=True, exist_ok=True)
+        if task:
+            TASK_DIR.mkdir(parents=True, exist_ok=True)
+        light = chat or task                # pi ligero, fuera de recientes
         incognito = bool(incognito and chat and not session)
         cwd = str(Path(cwd).resolve())
         if not Path(cwd).is_dir():
@@ -4890,18 +4900,20 @@ class Bridge:
         args = [PI_CMD, "--mode", "rpc"]
         if session:
             pass                      # switch_session below picks the file
-        elif RESUME == "continue" and not chat:
+        elif RESUME == "continue" and not light:
             args.append("-c")
-        elif SESSION_NAME and not chat:
+        elif SESSION_NAME and not light:
             args += ["--name", SESSION_NAME]
         if chat:                        # pi ligero: nada de proyecto
             args += chat_args(incognito)
+        if task:                        # la de una tarea, con sus herramientas
+            args += task_args()
         # una -e que no existe tumba pi al arrancar: solo si el fichero esta.
         # En un chat, ninguna de las extensiones del puente
-        ask = not chat and read_ask_user() and ASK_EXT.is_file()
+        ask = not light and read_ask_user() and ASK_EXT.is_file()
         if ask:
             args += ["-e", str(ASK_EXT)]
-        bgx = not chat and read_bg_tasks() and BG_EXT.is_file()
+        bgx = not light and read_bg_tasks() and BG_EXT.is_file()
         if bgx:
             args += ["-e", str(BG_EXT)]
         bgw = bgx and read_bg_watch()
@@ -4912,7 +4924,7 @@ class Bridge:
         if bgx and BG_LAUNCH.is_file():  # supervisor: tareas sin huerfanos
             env["PI_BG_PYTHON"] = sys.executable
             env["PI_BG_LAUNCHER"] = str(BG_LAUNCH)
-        sfx = not chat and read_send_file() and SEND_EXT.is_file()
+        sfx = not light and read_send_file() and SEND_EXT.is_file()
         if sfx:                         # pasar ficheros al chat
             args += ["-e", str(SEND_EXT)]
         vis = read_visuals() and VIS_EXT.is_file()
@@ -4936,8 +4948,8 @@ class Bridge:
         self.state.update(alive=True, running=False, tool=None, cwd=cwd, sub=None,
                           context=None, sessionName=None, waiting=False,
                           # un chat no es un proyecto: fuera de la lista
-                          recent=read_recent() if chat else remember(cwd),
-                          chat=chat, incognito=incognito, loading=True,
+                          recent=read_recent() if light else remember(cwd),
+                          chat=light, task=task, incognito=incognito, loading=True,
                           askUserLive=ask, changes=None, bgTasksLive=bgx,
                           sendFileLive=sfx, visualsLive=vis, bgWatchLive=bgw,
                           bg=bg_list(cwd, None))
@@ -5145,11 +5157,12 @@ class Bridge:
         for t in self.sched.load():
             runs = [{k: r.get(k) for k in ("at", "status", "session", "took")}
                     | {"summary": (r.get("summary") or "")[:300],
-                       "denied": (r.get("denied") or [])[:5]}
+                       "denied": (r.get("denied") or [])[:5],
+                       "allowed": (r.get("allowed") or [])[:5]}
                     for r in (t.get("runs") or [])[:5]]
             rows.append({k: t.get(k) for k in (
                 "id", "name", "prompt", "place", "schedule", "notify",
-                "enabled", "next", "model")} | {"runs": runs})
+                "enabled", "next", "model", "allow")} | {"runs": runs})
         rows.sort(key=lambda r: (r["next"] is None, r["next"] or 0))
         self.state["schedules"] = rows
         self.push_state()
@@ -5225,7 +5238,8 @@ class Bridge:
                        "summary": "project folder not found"}
             else:
                 run = pi_sched.run_task(args, cwd, t["prompt"], name,
-                                        SCHED_TIMEOUT, check_model=check)
+                                        SCHED_TIMEOUT, check_model=check,
+                                        allow=t.get("allow"))
         except Exception as e:                   # noqa: BLE001
             run = {"at": time.time(), "status": "error", "summary": str(e)}
         nxt = pi_sched.next_run(t["schedule"], time.time())
@@ -6359,6 +6373,25 @@ class Bridge:
                                      if on else None)
             self.sched.update(en)
             self.sched_publish()
+            return
+        if t == "sched_allow":          # desde un denegado: permitir en esta tarea
+            rule = pi_sched.clean_allow([msg.get("rule")])
+
+            def add(ts):
+                for x in ts:
+                    if x.get("id") == msg.get("id") and rule:
+                        x["allow"] = pi_sched.clean_allow((x.get("allow") or []) + rule)
+            self.sched.update(add)
+            self.sched_publish()
+            return
+        if t == "sched_runs":           # la hoja de una tarea: historial entero
+            task = next((x for x in self.sched.load()
+                         if x.get("id") == msg.get("id")), None)
+            runs = [dict(r, sessionOk=bool(r.get("session"))
+                         and Path(r["session"]).is_file())
+                    for r in ((task or {}).get("runs") or [])]
+            self.emit({"type": "rpc", "command": "sched_runs",
+                       "data": {"id": msg.get("id"), "runs": runs}})
             return
         if t == "sched_run":
             task = next((x for x in self.sched.load()
@@ -7531,7 +7564,7 @@ async def search(q: str = Query(""), token: str = Query(""),
         return JSONResponse({"error": "bad token"}, status_code=403)
     cwds = [] if scope == "chats" else [c["path"] for c in read_recent()]
     if (scope != "chats" and bridge.cwd and bridge.cwd not in cwds
-            and not is_chat(bridge.cwd)):
+            and not is_chat(bridge.cwd) and not is_task(bridge.cwd)):
         cwds.append(bridge.cwd)
     if CHAT_DIR.is_dir():
         cwds.append(str(CHAT_DIR))

@@ -23,6 +23,66 @@ from pathlib import Path
 
 KINDS = ("once", "hours", "daily", "weekly", "monthly")
 RUNS_KEPT = 20
+ALLOW_MAX = 50
+# lo que encadena o redirige en una shell: un prefijo permitido no lo cubre
+SHELL_JOIN = set(";&|`$<>\n\r")
+
+
+def subject_of(tool, args):
+    """Lo que pide la herramienta, en una linea: el comando de una shell, la
+    ruta de un fichero, o los argumentos tal cual."""
+    args = args if isinstance(args, dict) else {}
+    for k in ("command", "cmd", "path", "file_path", "url"):
+        if isinstance(args.get(k), str):
+            return args[k].strip()
+    return json.dumps(args, ensure_ascii=False, sort_keys=True)[:400]
+
+
+# Solo lectura: comandos que miran y no escriben ni ejecutan otra cosa.
+# Fuera a proposito rg (--pre ejecuta), find (-delete, -exec) y git branch
+# (-D borra); y en estas reglas, las opciones que si escriben o ejecutan
+READ_ONLY = ("git status", "git log", "git diff", "git show", "ls", "dir",
+             "pwd", "cat", "type", "head", "tail", "wc", "grep",
+             "Get-ChildItem", "Get-Content", "Get-Location")
+RO_BANNED = ("--output", "--ext-diff", "--textconv")
+
+
+def read_only_rules():
+    return [{"tool": "bash", "pattern": c + " *", "ro": True} for c in READ_ONLY]
+
+
+def allow_match(rule, tool, subject):
+    """Regla de una tarea: misma herramienta y el mismo texto. Con '*' al
+    final, prefijo (o el comando solo); pero lo que sigue no puede
+    encadenar ni redirigir."""
+    if not isinstance(rule, dict) or rule.get("tool") != tool:
+        return False
+    pat = str(rule.get("pattern") or "")
+    if not pat.endswith("*"):
+        return subject == pat
+    head = pat[:-1]
+    if subject == head.rstrip():
+        return True
+    if rule.get("ro") and any(b in subject for b in RO_BANNED):
+        return False
+    return (subject.startswith(head)
+            and not (set(subject[len(head):]) & SHELL_JOIN))
+
+
+def clean_allow(items):
+    out = []
+    for r in items if isinstance(items, list) else []:
+        if not isinstance(r, dict):
+            continue
+        tool = str(r.get("tool") or "").strip()[:60]
+        pat = str(r.get("pattern") or "").strip()[:400]
+        rule = {"tool": tool, "pattern": pat}
+        if r.get("ro") is True:
+            rule["ro"] = True
+        if tool and pat and pat != "*" and all(
+                (o["tool"], o["pattern"]) != (tool, pat) for o in out):
+            out.append(rule)
+    return out[:ALLOW_MAX]
 
 
 def _hm(s):
@@ -120,6 +180,7 @@ def clean_task(d, old=None):
              if isinstance(m, dict) and m.get("provider") and m.get("id") else None)
     t = dict(old or {})
     t.update(name=name, prompt=prompt, schedule=sched, place=place, model=model,
+             allow=clean_allow(d.get("allow")),
              notify="fail" if d.get("notify") == "fail" else "always",
              enabled=d.get("enabled", t.get("enabled", True)) is not False)
     t.setdefault("id", uuid.uuid4().hex[:10])
@@ -179,16 +240,28 @@ def text_of(content):
                    if isinstance(c, dict) and c.get("type") == "text")
 
 
-def run_task(args, cwd, prompt, name, timeout, check_model=None, env=None):
+def pick_allow(options):
+    """La opcion de permitir UNA vez; nunca la de toda la sesion."""
+    opts = [o for o in options or [] if isinstance(o, str)]
+    for o in opts:
+        if o.strip().lower() in ("yes", "allow once", "allow", "permitir una vez"):
+            return o
+    return None
+
+
+def run_task(args, cwd, prompt, name, timeout, check_model=None, env=None,
+             allow=None):
     """Un turno completo en un pi propio. Devuelve un dict de ejecucion:
     status ok | error | timeout | model_down, summary (texto final),
-    session (fichero), denied (dialogos denegados), took (s).
+    session (fichero), denied y allowed (dialogos: titulo, herramienta y lo
+    que pedia), took (s). `allow`: reglas de la tarea (allow_match).
 
     check_model(provider) -> False si el endpoint del modelo no contesta:
     se mira con el pi ya arrancado (es pi quien resuelve el modelo)."""
     t0 = time.time()
     run = {"at": t0, "status": "error", "summary": "", "session": None,
-           "denied": [], "took": 0}
+           "denied": [], "allowed": [], "took": 0}
+    tool_now = {}                             # la herramienta que espera
     try:
         proc = subprocess.Popen(
             args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -218,13 +291,34 @@ def run_task(args, cwd, prompt, name, timeout, check_model=None, env=None):
                 ev = json.loads(line)
             except ValueError:
                 continue
+            if ev.get("type") == "tool_execution_start":
+                # el dialogo de permiso llega con la herramienta ya en marcha:
+                # de aqui sale que pide
+                tool_now.update(tool=ev.get("toolName") or "",
+                                subject=subject_of(ev.get("toolName"), ev.get("args")))
+            elif ev.get("type") == "tool_execution_end":
+                tool_now.clear()
             if ev.get("type") == "extension_ui_request" and ev.get("method") in (
                     "select", "confirm", "input", "editor"):
-                # nadie delante: denegado, y queda anotado
-                run["denied"].append((ev.get("title") or ev.get("message")
-                                      or "")[:200])
-                send({"type": "extension_ui_response", "id": ev.get("id"),
-                      "cancelled": True})
+                entry = {"title": (ev.get("title") or ev.get("message") or "")[:200],
+                         "tool": tool_now.get("tool", ""),
+                         "subject": tool_now.get("subject", "")}
+                ok = entry["tool"] and any(allow_match(r, entry["tool"], entry["subject"])
+                                           for r in allow or [])
+                yes = pick_allow(ev.get("options")) if ev.get("method") == "select" else None
+                if ok and ev.get("method") == "confirm":
+                    run["allowed"].append(entry)
+                    send({"type": "extension_ui_response", "id": ev.get("id"),
+                          "confirmed": True})
+                elif ok and yes:
+                    run["allowed"].append(entry)
+                    send({"type": "extension_ui_response", "id": ev.get("id"),
+                          "value": yes})
+                else:
+                    # nadie delante: denegado, y queda anotado
+                    run["denied"].append(entry)
+                    send({"type": "extension_ui_response", "id": ev.get("id"),
+                          "cancelled": True})
                 continue
             with ev_ready:
                 events.append(ev)

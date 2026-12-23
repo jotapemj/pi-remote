@@ -995,9 +995,18 @@ of optional switches, each remembered per browser.
     skipped and recorded, not caught up. Each run starts a pi of its own in
     RPC mode, separate from the open session, one at a time, stopped after 15
     minutes. Nobody is watching, so every permission dialog is denied and
-    noted on the run. Before it starts, the model's endpoint is checked; if it
+    noted on the run, with the tool and what it asked for, unless the task
+    allows it. A task's allowed list holds exact commands, or a prefix ending
+    in `*` that never covers `;`, `|`, `&`, `>` or a new line; a denied
+    request can be added to it from the run with one tap. *Read only* adds,
+    as one block, commands that only look (`git status`, `git log`,
+    `git diff`, `git show`, `ls`, `cat`, `grep` and the like), refusing the
+    options that write or run something, such as `--output`. An allowed request
+    is answered "allow once", never "for this session". Before it starts, the model's endpoint is checked; if it
     does not answer, the run is recorded as not done. A note in the chat
-    reports the result. The switch applies at once; tasks are stored in
+    reports the result. Tapping a task opens its sheet: next run, actions
+    and the last 20 runs; each run shows its result, what was denied or
+    allowed, and opens its session. The switch applies at once; tasks are stored in
     `pi-remote-schedules.json` next to pi's own files.
   - **Background tasks** (*Off*, *Basic* or *Advanced*): the agent can start a long command (a build, the
     test suite, flashing a board) without waiting for it, keep working or
@@ -1057,8 +1066,10 @@ of optional switches, each remembered per browser.
       the line at the bottom says *Watching 1 command*, and the task sheet
       counts the events. The permissions offer covers `bg_watch` as well.
   - **Notifications**: a local notification, with the last reply as its body,
-    when a turn ends while the tab is hidden. The browser's own; no third
-    parties.
+    when a turn ends while the tab is hidden. A scheduled task that reports
+    its result raises one too, with the task's name and status; tapping it
+    opens the task. The browser's own; no third parties, so it only arrives
+    while the app is still alive in the background.
   - **Generation animation**: how streamed text appears. *Default* shows it
     as it arrives, *smooth* fades it in left to right (an open reasoning
     block too), and *block* keeps each paragraph hidden until it is

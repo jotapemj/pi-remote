@@ -57,10 +57,18 @@ self.addEventListener("fetch", e => {
 // En Android el aviso lo emite este SW (showNotification), no new Notification.
 self.addEventListener("notificationclick", e => {
   e.notification.close();
+  // aviso de tarea programada: abre su ficha
+  const d = e.notification.data || {};
+  const sched = d.sched != null ? d.sched : null;
   e.waitUntil((async () => {
     const all = await clients.matchAll({ type: "window",
                                          includeUncontrolled: true });
-    for (const c of all) if ("focus" in c) return c.focus();
-    if (clients.openWindow) return clients.openWindow("/");
+    for (const c of all) if ("focus" in c) {
+      if (sched != null) c.postMessage({ openSched: sched });
+      return c.focus();
+    }
+    if (clients.openWindow)
+      return clients.openWindow(sched != null
+        ? "/?sched=" + encodeURIComponent(sched) : "/");
   })());
 });
