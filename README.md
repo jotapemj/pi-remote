@@ -127,6 +127,8 @@ the fonts, all served locally so the page never calls out to anyone.
 | `PI_SCHED_TICK` | `15` | seconds between checks for due scheduled tasks |
 | `PI_PAIR_WAIT` | `120` | seconds a device scanned from *Connect device* waits for the PC to approve it |
 | `PI_TTS_DIR` | `voice/` | where the voice model is downloaded |
+| `PI_STT_DIR` | `voice/stt/` | where the dictation models are downloaded |
+| `PI_VOICE_MSGS` | `~/.pi/agent/pi-remote-voice-msgs.json` | which messages were sent by voice, kept as text hashes per session file |
 | `PI_UPLOAD_DIR` | `~/.pi/agent/pi-remote-uploads` | where files sent from the phone (+ > Files) are saved, one folder per project |
 | `PI_CHAT_DIR` | `~/.pi/agent/pi-remote-chats` | the folder chats run in (a light pi with no project; see [Chats](#chats)) |
 | `PI_UPLOAD_MAX` | `104857600` | largest file accepted from the phone, in bytes (100 MB) |
@@ -1098,6 +1100,42 @@ of optional switches, each remembered per browser.
     playback starts after the first sentence and never waits. While it
     reads, the phone's media controls show it (lock screen, notification),
     and pausing or stopping there stops the reading.
+  - **Dictation** (in *Voice*): a mic button in the composer. A tap starts
+    recording: the composer grows to two rows, the text appears faded as
+    you speak and a waveform runs below. The cross cancels, the square stops
+    and leaves the text to keep editing, and send stops and sends it.
+    Holding the button records until release, which sends; dragging onto
+    the cross and releasing there deletes the recording. Speech is
+    transcribed either on the PC or by your own server:
+    - *This PC* runs [faster-whisper](https://github.com/SYSTRAN/faster-whisper).
+      Switching it on asks first, then installs the package into the
+      bridge's Python and downloads the model to `voice/stt/`. With an
+      NVIDIA card and its driver, the CUDA libraries are installed too and
+      it runs on the GPU; otherwise, or if CUDA fails to load, on the CPU
+      (AMD, Intel and Mac included). *Automatic* picks Large v3 Turbo on a
+      GPU with 2.5 GB or more, Small on a CPU with 6 GB of RAM or more and
+      Base below that; any of Tiny, Base, Small, Medium or Large v3 Turbo
+      can be chosen instead. On CPU with Small the live text runs a few
+      seconds behind; on a GPU it keeps up.
+    - *External server* sends the audio to any server with OpenAI's
+      `/v1/audio/transcriptions` (whisper.cpp server, speaches, LocalAI…),
+      with a URL, a model and an optional key. The key stays on the PC and
+      is never sent to the browser.
+
+    A recording shorter than half a second is dropped without notice. When
+    nothing was understood, or the server cannot be reached, a short red
+    message replaces the waveform. A Bluetooth headset can deliver silence
+    for a moment while its link opens; the bar says so until the audio
+    arrives. A message sent straight from the recording, without editing
+    (send while recording, or hold and release), shows in the chat in
+    italics with a small mic. The prompt carries `voice: true`, and the
+    bridge keeps only a hash of the text so the mark survives a reload.
+
+    The language is detected, or fixed to the system's. The browser only
+    gives the microphone to a secure page (HTTPS or localhost). The audio
+    goes to the bridge as 16 kHz PCM in chunks while you speak
+    (`POST /api/stt/live`); each pause closes a stretch of text, so every
+    pass costs one sentence. Your own server gets each stretch as WAV.
 
 <p align="center">
   <img src="docs/functions.png" width="300"

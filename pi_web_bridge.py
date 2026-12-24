@@ -53,6 +53,7 @@ from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 import pi_tts                       # voz opcional: no carga nada pesado
+import pi_stt                       # dictado opcional, igual
 import pi_sched                     # tareas programadas
 
 PI_CMD = os.environ.get("PI_CMD") or shutil.which("pi") or "pi"
@@ -1980,6 +1981,55 @@ ASK_EXT = HERE / "extensions" / "ask_user.ts"
 ASK_MARK = "pi-remote:ask_user"
 
 
+# mensajes enviados tal cual del dictado: la burbuja lleva el micro. pi no
+# guarda metadatos del prompt, asi que se anota aparte el hash del texto por
+# sesion; al cargar, las N primeras apariciones del hash son de voz
+VOICE_MSGS = Path(os.environ.get("PI_VOICE_MSGS")
+                  or (AGENT_DIR / "pi-remote-voice-msgs.json"))
+VOICE_KEEP = 300                     # sesiones recordadas
+
+
+def voice_hash(text):
+    return hashlib.sha1(text.strip().encode("utf-8")).hexdigest()[:16]
+
+
+def read_voice_msgs():
+    try:
+        with open(VOICE_MSGS, encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_voice_msg(session, text):
+    if not session or not text.strip():
+        return
+    key = Path(session).name
+    d = read_voice_msgs()
+    lst = d.pop(key, [])[-500:]
+    lst.append(voice_hash(text))
+    d[key] = lst                     # al final: lo mas reciente
+    for k in list(d)[:-VOICE_KEEP]:
+        d.pop(k, None)
+    try:
+        tmp = VOICE_MSGS.with_name(VOICE_MSGS.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(d, fh)
+        os.replace(tmp, VOICE_MSGS)
+    except OSError as exc:
+        print("voice msgs:", exc, file=sys.stderr)
+
+
+def voice_counts(session):
+    if not session:
+        return {}
+    out = {}
+    for h in read_voice_msgs().get(Path(session).name, []):
+        out[h] = out.get(h, 0) + 1
+    return out
+
+
 def read_ask_user():
     return read_state().get("askUser") is True
 
@@ -2042,6 +2092,46 @@ def save_bg_mode(mode):
             json.dump(d, fh, indent=1)
     except OSError as exc:
         print("state:", exc, file=sys.stderr)
+
+
+STT_ENGINES = ("local", "remote")
+
+
+def read_stt():
+    """Ajustes del dictado, del PC (no del aparato): motor, modelo local y
+    servidor propio. La clave no sale nunca al cliente."""
+    d = read_state().get("stt")
+    d = d if isinstance(d, dict) else {}
+    return {"engine": d.get("engine") if d.get("engine") in STT_ENGINES
+            else "local",
+            "model": d.get("model") if d.get("model") in pi_stt.MODELS
+            else "auto",
+            "url": str(d.get("url") or "")[:500],
+            "rmodel": str(d.get("rmodel") or "")[:200],
+            "key": str(d.get("key") or "")[:500]}
+
+
+def save_stt(cfg):
+    d = read_state()
+    d["stt"] = cfg
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as fh:
+            json.dump(d, fh, indent=1)
+    except OSError as exc:
+        print("state:", exc, file=sys.stderr)
+
+
+def stt_public(cfg, prog=None):
+    hw = pi_stt.hardware()
+    out = {k: cfg[k] for k in ("engine", "model", "url", "rmodel")}
+    out.update(hasKey=bool(cfg["key"]), resolved=pi_stt.resolve(cfg["model"]),
+               ready=pi_stt.ready(cfg["model"]), downloaded=pi_stt.downloaded(),
+               models=pi_stt.MODELS, gpu=(hw["gpu"] or {}).get("name"),
+               device=pi_stt.last_device, phase=None, done=0, total=0,
+               error=None)
+    if prog:
+        out.update(prog)
+    return out
 
 
 def bg_dir():
@@ -4798,8 +4888,12 @@ class Bridge:
             # voz: si el modelo esta en disco y, instalando, fase y bytes
             "tts": {"ready": pi_tts.ready(), "phase": None, "done": 0,
                     "total": 0, "error": None},
+            # dictado: motor, modelo, si esta listo y, instalando, progreso
+            "stt": stt_public(read_stt()),
         }
         self.tts_inst = pi_tts.Installer(self.tts_report)
+        self.stt_inst = pi_stt.Installer(self.stt_report)
+        self.stt_prog = {}
         self.autoname_done = False           # un solo intento por sesion
         self.lang = "en"                     # ultimo idioma del cliente
         self.last_user_text = ""             # ultimo prompt: ancla de idioma
@@ -5346,6 +5440,15 @@ class Bridge:
                                  ready=pi_tts.ready())
         if st.get("phase") == "error":
             print("tts install:", st.get("error"), file=sys.stderr)
+        self.push_state()
+
+    def stt_report(self, st):
+        """Progreso del instalador del dictado (desde su hilo)."""
+        self.stt_prog = {k: st.get(k) for k in ("phase", "done", "total",
+                                                 "error")}
+        self.state["stt"] = stt_public(read_stt(), self.stt_prog)
+        if st.get("phase") == "error":
+            print("stt install:", st.get("error"), file=sys.stderr)
         self.push_state()
 
     def push_state(self):
@@ -5977,10 +6080,10 @@ class Bridge:
                 return
             if name and not self.state.get("sessionName"):
                 self.state["sessionName"] = name
-            self.load_history(msgs, preview=True)
+            self.load_history(msgs, preview=True, session=path)
             self.preview_gen = gen
 
-    def load_history(self, messages, preview=False):
+    def load_history(self, messages, preview=False, session=None):
         """Rebuild the transcript from pi's own messages.
 
         Built in silence and sent as one snapshot: pushing item by item
@@ -5993,9 +6096,9 @@ class Bridge:
                 self.hist_gen = self.gen       # desde aqui, la previa no pisa
                 self._load_history(messages)
             return
-        self._load_history(messages, preview=True)
+        self._load_history(messages, preview=True, session=session)
 
-    def _load_history(self, messages, preview=False):
+    def _load_history(self, messages, preview=False, session=None):
         self.state["loading"] = False      # viaja en el snapshot de abajo
         if messages is None:        # command unsupported: keep what we have
             self.emit(self.snapshot())
@@ -6021,6 +6124,7 @@ class Bridge:
             self.log.append(item)
             return item
 
+        voiced = voice_counts(session or self.state.get("sessionFile"))
         for m in (messages or [])[-HISTORY_CAP:]:
             role = m.get("role")
             stamp = m.get("timestamp")
@@ -6041,6 +6145,10 @@ class Bridge:
                 if ((text.strip() or imgs or ups)
                         and not is_stop_summary(text)):
                     item = {"kind": "user", "text": text, "t": stamp}
+                    h = voice_hash(text) if voiced else None
+                    if h and voiced.get(h):
+                        voiced[h] -= 1
+                        item["voice"] = True
                     if imgs:
                         item["images"] = imgs
                     if ups:
@@ -6314,6 +6422,39 @@ class Bridge:
             pi_tts.warm()
             return
 
+        if t == "stt_install":
+            cfg = read_stt()
+            if not pi_stt.ready(cfg["model"]):
+                self.stt_inst.start(cfg["model"])
+            else:
+                self.stt_report({"phase": "done"})
+            return
+
+        if t == "stt_set":
+            cfg = read_stt()
+            if msg.get("engine") in STT_ENGINES:
+                cfg["engine"] = msg["engine"]
+            if msg.get("model") == "auto" or msg.get("model") in pi_stt.MODELS:
+                cfg["model"] = msg["model"]
+            for k, n in (("url", 500), ("rmodel", 200)):
+                if isinstance(msg.get(k), str):
+                    cfg[k] = msg[k].strip()[:n]
+            if isinstance(msg.get("key"), str) and msg["key"].strip():
+                cfg["key"] = msg["key"].strip()[:500]
+            if msg.get("clearKey") is True:
+                cfg["key"] = ""
+            save_stt(cfg)
+            self.stt_prog = {}
+            self.state["stt"] = stt_public(cfg)
+            self.push_state()
+            return
+
+        if t == "stt_warm":            # al abrir el micro: el modelo, a la RAM
+            cfg = read_stt()
+            if cfg["engine"] == "local":
+                pi_stt.warm(cfg["model"])
+            return
+
         if t == "bg_stop":
             err = bg_stop(self.cwd, msg.get("id"))
             self.state["bg"] = bg_list(self.cwd, None)
@@ -6439,6 +6580,10 @@ class Bridge:
             if not self.state["running"]:
                 self.produced = False        # turno fresco: nada generado aun
             item = {"kind": "user", "text": text}
+            if msg.get("voice") and text:
+                item["voice"] = True
+                if not self.state.get("incognito"):
+                    save_voice_msg(self.state.get("sessionFile"), text)
             if images:
                 item["images"] = images
             if ups:
@@ -7622,6 +7767,61 @@ async def tts_start(request: Request, token: str = Query("")):
     key, n = await asyncio.to_thread(pi_tts.start, text,
                                      str(body.get("voice") or ""), speed)
     return {"key": key, "n": n}
+
+
+@app.post("/api/stt/live")
+async def stt_live(request: Request, token: str = Query(""),
+                   sid: str = Query(""), off: int = Query(0),
+                   lang: str = Query(""), end: str = Query("")):
+    """Dictado en vivo: trozos de PCM int16 16 kHz (cuerpo crudo) de una
+    sesion `sid`. Devuelve lo fijo y lo provisional. end=1 cierra y espera
+    el texto final; end=cancel la tira."""
+    if not good_token(token) or READ_ONLY:
+        return JSONResponse({"error": "bad token"}, status_code=403)
+    if not re.fullmatch(r"[A-Za-z0-9]{8,40}", sid or ""):
+        return JSONResponse({"error": "bad sid"}, status_code=400)
+    if end == "cancel":
+        pi_stt.live_drop(sid)
+        return {}
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > pi_stt.CHUNK_MAX:
+            return JSONResponse({"error": "too big"}, status_code=413)
+    cfg = read_stt()
+    s = pi_stt.live_get(sid)
+    if s is None:
+        if off:
+            return JSONResponse({"error": "no session"}, status_code=404)
+        if cfg["engine"] == "remote" and not pi_stt.endpoint(cfg["url"]):
+            return JSONResponse({"error": "no server"}, status_code=409)
+        if cfg["engine"] == "local" and not pi_stt.ready(cfg["model"]):
+            return JSONResponse({"error": "not installed"}, status_code=409)
+        lang = lang if re.fullmatch(r"[a-z]{2,3}", lang or "") else ""
+        s = pi_stt.live_open(sid, cfg, lang)
+    if data and not s.feed(off, bytes(data[:len(data) // 2 * 2])):
+        return JSONResponse({"error": "gap"}, status_code=409)
+    if end != "1":
+        return s.view()
+    res = await asyncio.to_thread(s.finish)
+    pi_stt.live_drop(sid)
+    if cfg["engine"] == "local" and bridge.state["stt"].get("device") != pi_stt.last_device:
+        bridge.state["stt"] = stt_public(cfg, bridge.stt_prog)
+        bridge.push_state()
+    if res["error"] and not res["text"]:
+        return JSONResponse(res, status_code=502)
+    return res
+
+
+STT_WORKLET = HERE / "static" / "stt-worklet.js"
+
+
+@app.get("/stt-worklet.js")
+async def stt_worklet():
+    """El procesador de audio del dictado: AudioWorklet lo carga por URL
+    (la CSP no deja blob:)."""
+    return FileResponse(STT_WORKLET, media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache"})
 
 
 @app.post("/api/upload")

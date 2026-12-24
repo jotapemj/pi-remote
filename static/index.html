@@ -514,6 +514,10 @@ main{flex:1; overflow-y:auto; overflow-x:hidden; padding:16px var(--gut) 8px; po
 .said{word-break:break-word; font-size:var(--chat-size,14px);
   font-family:var(--chat-font,var(--sans)); line-height:1.5}
 .blk-you{font-family:var(--chat-font,var(--sans))}
+/* mensaje dictado y enviado tal cual: micro fino delante, texto en cursiva */
+.utext.uvoice{font-style:italic}
+.utext.uvoice .uvi{display:inline-block; width:1.15em; height:1.15em; vertical-align:-.2em;
+  margin-right:.45em}
 .blk-you{font-size:var(--chat-size,14px); line-height:1.5}
 .said p{margin:0 0 .6em}
 .said p:last-child{margin-bottom:0}
@@ -1632,7 +1636,69 @@ footer > *{position:relative; z-index:1}
 .scrollind{position:absolute; width:3px; border-radius:2px; left:0; top:0;
   background:var(--faint); pointer-events:none; opacity:0; transition:opacity .18s}
 .field.typing #box, .field.busy #box,
-.field.hasimg #box{padding-right:48px}
+.field.hasimg #box, .field.stt #box{padding-right:48px}
+/* dictado: el micro ocupa el sitio de enviar; con enviar a la vista, a su
+   izquierda */
+.field.stt.typing #box, .field.stt.busy #box,
+.field.stt.hasimg #box{padding-right:90px}
+.micb{
+  position:absolute; right:9px; top:50%; transform:translateY(-50%); z-index:2;
+  width:36px; height:36px; border-radius:50%; padding:0; cursor:pointer;
+  border:1px solid var(--rule); background:var(--raise); color:var(--ink);
+  display:none; place-items:center; touch-action:none;
+  -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+  transition:right .22s cubic-bezier(.32,.72,0,1), background-color .18s,
+             color .18s, border-color .18s, opacity .18s;
+}
+.field.stt .micb{display:grid}
+.field .micb{position:absolute}       /* [data-tip] lo pondria relative */
+.field.stt.typing .micb, .field.stt.busy .micb,
+.field.stt.hasimg .micb{right:51px}
+.micb .i{width:20px; height:20px}
+@media (hover:hover){ .micb:hover{border-color:var(--amber)} }
+.micb:focus-visible{outline:2px solid var(--amber); outline-offset:2px}
+.field.sttwait .micb{pointer-events:none; color:var(--dim)}
+.sttlive{color:var(--faint)}
+/* texto en vivo: cada letra nueva entra fundida, en cascada de izq. a der. */
+.sttlive .sn{animation:sttIn .35s ease-out both}
+@keyframes sttIn{from{opacity:0}}
+/* grabando: dos filas. Arriba el texto en vivo (tenue); abajo X, onda,
+   parar y enviar. Mantener: rotulo, onda mas corta y sin parar */
+#field.rec #box{padding:15px 20px 63px; pointer-events:none}
+#field.rec #box::before{content:none}
+#field.rec .slashb, #field.rec .micb{top:auto; bottom:9px; transform:none}
+#field.rec .micb{right:51px}
+#field.rec .send{top:auto; bottom:9px; opacity:1; transform:none;
+  pointer-events:auto}
+#field.rec .send .go{opacity:1}
+#field.rec .send .halt, #field.rec .send .wait, #field.rec .send .chk{opacity:0}
+#field.rec .send{background:var(--amber); color:var(--on-amber); box-shadow:none}
+#field.rec.hold .micb{opacity:0; pointer-events:none}
+#field.rec.hold.over .slashb{background:var(--coral); border-color:var(--coral);
+  color:var(--on-amber)}
+#field.rec.hold.over .send{background:var(--rule); color:var(--faint)}
+.recbar{
+  position:absolute; left:53px; right:95px; bottom:9px; height:36px; z-index:1;
+  display:flex; align-items:center; gap:12px; pointer-events:none;
+}
+.recbar[hidden]{display:none}
+/* aviso del dictado (no se entendio, sin conexion) donde iba la onda */
+.recbar.flash{right:53px}
+.recbar .sttmsg{font:400 14px/1 var(--sans); white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis;
+  color:color-mix(in srgb, #b4322b 78%, #fff); opacity:0;
+  transition:opacity .25s ease}
+.recbar .sttmsg.on{opacity:1}
+#field.sttmsg #box{color:transparent; transition:color .2s}
+#field.sttmsg #box::before{opacity:0}
+.field.hold .recbar{right:53px}
+.recbar .hlbl{flex:none; color:var(--dim); font:400 14px/1 var(--sans);
+  white-space:nowrap}
+.recbar .hlbl:empty{display:none}
+.field.sttwarm .recbar .hlbl{color:var(--faint)}
+.recbar canvas{flex:1; min-width:0; height:28px; display:block;
+  -webkit-mask-image:linear-gradient(90deg, transparent, #000 28px);
+  mask-image:linear-gradient(90deg, transparent, #000 28px)}
 /* el marcador de posicion: solo cuando el campo esta vacio de verdad.
    Clase propia (no '.empty', que es la tarjeta de estado sin proyecto) */
 #box.ce-blank::before{
@@ -1749,11 +1815,14 @@ footer > *{position:relative; z-index:1}
 .send:disabled{background:var(--rule);color:var(--faint);cursor:default}
 /* adjuntos subiendo: no se envia (parar sigue valiendo) */
 .send.upwait:not(.halting):not(.summing),
+.send.sttwait:not(.halting):not(.summing),
 .send.mdown:not(.halting):not(.summing){background:var(--rule); color:var(--faint);
   box-shadow:none; cursor:default; pointer-events:none}
 .send.upwait:not(.halting):not(.summing) .chk,
+.send.sttwait:not(.halting):not(.summing) .chk,
 .send.mdown:not(.halting):not(.summing) .chk{opacity:0}
 .send.upwait:not(.halting):not(.summing) .go,
+.send.sttwait:not(.halting):not(.summing) .go,
 .send.mdown:not(.halting):not(.summing) .go{opacity:1}
 /* modelo caido o sin enlace: aviso de borde coral delante del nombre;
    se va al volver la conexion (healthPaint) */
@@ -1965,6 +2034,9 @@ footer > *{position:relative; z-index:1}
   background:var(--surface); padding:0 6px; line-height:14px;
 }
 .mfield input:focus + label{color:var(--amber)}
+/* campo con ejemplo: el ejemplo solo con el foco (el rotulo ya ha subido) */
+.mfield.phx input::placeholder{color:transparent}
+.mfield.phx input:focus::placeholder{color:var(--faint)}
 /* campo de eleccion: mismo cromo que el de escribir, pero se toca y abre una
    lista. Una fila de menu suelta entre campos rompia la columna */
 .mfield.sel > button{
@@ -3134,6 +3206,8 @@ body,.plate,.readout,footer,.tool,.ask,.pick{
       <div id="box" class="ce-blank" contenteditable="true" role="textbox"
            aria-multiline="true" data-ph=""></div>
       <div class="scrollind" id="scrollInd"></div>
+      <div class="recbar" id="recBar" hidden></div>
+      <button class="micb" id="micBtn" aria-label="mic"></button>
       <button class="send" id="send" aria-label="send"><span class="ic go"></span><span class="ic halt"></span><span class="ic chk"></span><span class="ic wait"><span class="sspin"></span></span></button>
       <div class="plusmenu" id="plusMenu" hidden>
         <button class="pmi" data-act="commands"><span class="pmi-ic" data-ic="terminal2"></span><span data-t="commands"></span></button>
@@ -3302,6 +3376,8 @@ const ICONS = {
   fileDoc:"M6 2c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6H6zm7 7V3.5L18.5 9H13z",
   download:"M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z",
   stopsq:"M7 7h10v10H7z",
+  micT:"M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3zm0 1.3a1.7 1.7 0 0 0-1.7 1.7v6a1.7 1.7 0 0 0 3.4 0V5A1.7 1.7 0 0 0 12 3.3zM5 11h1.3a5.7 5.7 0 0 0 11.4 0H19a7 7 0 0 1-6.35 6.97V21h-1.3v-3.03A7 7 0 0 1 5 11z",
+  mic:"M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z",
   lang:"M12.87 15.07l-2.54-2.51.03-.03c1.74-1.94 2.98-4.17 3.71-6.53H17V4h-7V2H8v2H1v1.99h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z",
   close:"M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
   // logos de los enlaces de paquetes: Simple Icons 13.21 (CC0-1.0)
@@ -4702,7 +4778,8 @@ function html(it){
       + imgHtml(it.images)
       + (it.files && it.files.length
          ? `<div class="uimgs ufiles">${it.files.map(fileTile).join("")}</div>` : "")
-      + (it.text ? `<div class="utext">${esc(it.text)}</div>` : "")
+      + (it.text ? `<div class="utext${it.voice ? " uvoice" : ""}">`
+         + (it.voice ? ico("micT", "uvi") : "") + `${esc(it.text)}</div>` : "")
       + `</div></div>`;
   if(it.kind === "thinking"){
     const lab = it.streaming ? T("thinking")
@@ -7720,6 +7797,7 @@ function applyState(m){
   }
   placeActions();     // coloca (o quita) acciones y sugerencias del turno
   ttsSync();
+  sttSync();
   paintChanges();
   paintBg();
   // fin de turno con la lista de cambios abierta: se pide de nuevo
@@ -8383,6 +8461,7 @@ function plusOpen(on){
 // hay que tardarlo un tick para que corra tras el foco nativo
 $("#slashBtn").onmousedown = e => e.preventDefault();
 $("#slashBtn").onclick = () => {
+  if(stt.state === "rec") return sttCancel();   // grabando, el + es la X
   box.blur();
   plusOpen(!plusMenu.classList.contains("open"));
   setTimeout(() => $("#slashBtn").blur(), 0);
@@ -8691,6 +8770,7 @@ box.addEventListener("keydown", e=>{
   }
 });
 $("#send").onclick = () => {
+  if(stt.state === "rec") return sttStop(true);  // dictando: para y envia
   // comando slash pendiente: enviarlo, aunque el agente este trabajando
   if($("#send").classList.contains("confirm")) return submit();
   if($("#send").classList.contains("halting")){
@@ -8746,6 +8826,8 @@ function submit(){
   // archivos: se suben al elegirlos; hasta que acaben, no se envia (el boton
   // ya lo muestra apagado; Enter tampoco pasa)
   if(pendingFiles.some(upBusy) || pendingImages.some(im => upBusy(im.up))) return;
+  if(stt.state === "rec") return sttStop(true);   // dictando: para y envia
+  if(stt.state) return;                  // transcribiendo lo ultimo
   // sin enlace el envio se perderia: el texto se queda y se reconecta ya
   if(!ws || ws.readyState !== 1){ checkLink(); return note(T("linkSend")); }
   const fkeys = pendingFiles.filter(f => f.card).map(f => f.card.key);
@@ -8766,6 +8848,7 @@ function submit(){
   if(ikeys.length) cmd.imageFiles = ikeys;   // ruta de cada imagen, sin ficha
   if(suggest) cmd.suggest = true;      // el puente las pide al modelo al asentar
   if(autoname) cmd.autoname = true;    // el puente pide el nombre al modelo
+  if(sttVoiceNext) cmd.voice = true;   // burbuja con micro
   cmd.lang = lang();                   // el titulo, en el idioma activo
   send(cmd);
   $("#send").classList.add("sending");
@@ -8873,7 +8956,7 @@ const STR = {
       notifUnsupported:"This browser doesn't support notifications. On iOS, install the app to the home screen first.",
       movement:"Smooth generation",
       genAnim:"Generation animation",
-      voice:"Voice", ttsRead:"Read aloud", ttsKind:"Voice type", ttsFemale:"Female", ttsMale:"Male", ttsSpeed:"Speed", ttsDlT:"Download the voice", ttsDlB:"The Kokoro voice model (~360 MB) and the kokoro-onnx package are downloaded to this PC. The voice is generated on this PC.", download:"Download", ttsFail:"Could not read aloud", ttsInstFail:"Voice install failed", ttsStop:"Stop", ttsReading:"Reading aloud", ttsOnV:"On", ttsOffV:"Off",
+      voice:"Voice", ttsRead:"Read aloud", ttsKind:"Voice type", ttsFemale:"Female", ttsMale:"Male", ttsSpeed:"Speed", ttsDlT:"Download the voice", ttsDlB:"The Kokoro voice model (~360 MB) and the kokoro-onnx package are downloaded to this PC. The voice is generated on this PC.", download:"Download", ttsFail:"Could not read aloud", ttsInstFail:"Voice install failed", ttsStop:"Stop", ttsReading:"Reading aloud", ttsOnV:"On", ttsOffV:"Off", dictation:"Dictation", sttOn:"Voice dictation and calls", sttWhere:"Provider", sttLocal:"This PC", sttRemote:"External server", sttModel:"Model", sttAuto:"Automatic", sttLang:"Language", sttLangAuto:"Detect", sttLangUi:"System", sttServer:"External server", sttUrl:"URL", sttRModel:"Model", sttKey:"Key (optional)", sttKeySaved:"Key saved", sttNoServer:"Not set", sttDlT:"Voice dictation", sttDlB:"faster-whisper and the {m} model (~{mb} MB) are downloaded to this PC.", sttDlCuda:"With an NVIDIA card, the CUDA libraries (~1.1 GB) are added to use it.", sttInstFail:"Dictation install failed", sttRec:"Dictate", sttStop:"Stop and transcribe", sttCancel:"Cancel", sttHoldSend:"Release to send", sttHoldDel:"Release to delete", sttFail:"Could not transcribe", sttMicDenied:"No permission to use the microphone.", sttNeedHttps:"The microphone needs a secure connection (HTTPS).", sttEmpty:"Not understood", sttConn:"Connection error", sttWaitBt:"Waiting for Bluetooth…", sttOnDisk:"downloaded",
       resources:"Resources", skills:"Skills", extensions:"Extensions",
       addSkill:"New skill", editSkill:"Edit skill",
       deleteSkillQ:"Permanently delete skill {name}?",
@@ -9035,7 +9118,7 @@ const STR = {
       notifUnsupported:"Este navegador no soporta notificaciones. En iOS, instala antes la app en la pantalla de inicio.",
       movement:"Generación suave",
       genAnim:"Animación de generación",
-      voice:"Voz", ttsRead:"Leer en voz alta", ttsKind:"Tipo de voz", ttsFemale:"Femenina", ttsMale:"Masculina", ttsSpeed:"Velocidad", ttsDlT:"Descargar la voz", ttsDlB:"Se descargarán en este PC el modelo de voz Kokoro (~360 MB) y el paquete kokoro-onnx. La voz se genera en este PC.", download:"Descargar", ttsFail:"No se pudo leer en voz alta", ttsInstFail:"No se pudo instalar la voz", ttsStop:"Parar", ttsReading:"Leyendo en voz alta", ttsOnV:"Activada", ttsOffV:"Desactivada",
+      voice:"Voz", ttsRead:"Leer en voz alta", ttsKind:"Tipo de voz", ttsFemale:"Femenina", ttsMale:"Masculina", ttsSpeed:"Velocidad", ttsDlT:"Descargar la voz", ttsDlB:"Se descargarán en este PC el modelo de voz Kokoro (~360 MB) y el paquete kokoro-onnx. La voz se genera en este PC.", download:"Descargar", ttsFail:"No se pudo leer en voz alta", ttsInstFail:"No se pudo instalar la voz", ttsStop:"Parar", ttsReading:"Leyendo en voz alta", ttsOnV:"Activada", ttsOffV:"Desactivada", dictation:"Dictado", sttOn:"Dictado por voz y llamada", sttWhere:"Proveedor", sttLocal:"Este PC", sttRemote:"Servidor externo", sttModel:"Modelo", sttAuto:"Automático", sttLang:"Idioma", sttLangAuto:"Detectar", sttLangUi:"Sistema", sttServer:"Servidor externo", sttUrl:"URL", sttRModel:"Modelo", sttKey:"Clave (opcional)", sttKeySaved:"Clave guardada", sttNoServer:"Sin configurar", sttDlT:"Dictado por voz", sttDlB:"Se descargarán en este PC faster-whisper y el modelo {m} (~{mb} MB).", sttDlCuda:"Con tarjeta NVIDIA se añaden las librerías de CUDA (~1,1 GB) para usarla.", sttInstFail:"No se pudo instalar el dictado", sttRec:"Dictar", sttStop:"Parar y transcribir", sttCancel:"Cancelar", sttHoldSend:"Suelta para enviar", sttHoldDel:"Suelta para borrar", sttFail:"No se pudo transcribir", sttMicDenied:"Sin permiso para usar el micrófono.", sttNeedHttps:"El micrófono necesita una conexión segura (HTTPS).", sttEmpty:"No se entendió", sttConn:"Error de conexión", sttWaitBt:"Esperando Bluetooth…", sttOnDisk:"descargado",
       resources:"Recursos", skills:"Skills", extensions:"Extensiones",
       addSkill:"Nueva skill", editSkill:"Editar skill",
       deleteSkillQ:"¿Eliminar la skill {name} de forma permanente?",
@@ -9197,7 +9280,7 @@ const STR = {
       notifUnsupported:"Dieser Browser unterst\u00fctzt keine Benachrichtigungen. Auf iOS zuerst die App zum Startbildschirm hinzuf\u00fcgen.",
       movement:"Sanfte Generierung",
       genAnim:"Generierungsanimation",
-      voice:"Stimme", ttsRead:"Vorlesen", ttsKind:"Stimmtyp", ttsFemale:"Weiblich", ttsMale:"M\u00e4nnlich", ttsSpeed:"Geschwindigkeit", ttsDlT:"Stimme herunterladen", ttsDlB:"Das Stimmmodell Kokoro (~360 MB) und das Paket kokoro-onnx werden auf diesen PC geladen. Die Stimme wird auf diesem PC erzeugt.", download:"Herunterladen", ttsFail:"Vorlesen fehlgeschlagen", ttsInstFail:"Stimme konnte nicht installiert werden", ttsStop:"Stoppen", ttsReading:"Wird vorgelesen", ttsOnV:"An", ttsOffV:"Aus",
+      voice:"Stimme", ttsRead:"Vorlesen", ttsKind:"Stimmtyp", ttsFemale:"Weiblich", ttsMale:"M\u00e4nnlich", ttsSpeed:"Geschwindigkeit", ttsDlT:"Stimme herunterladen", ttsDlB:"Das Stimmmodell Kokoro (~360 MB) und das Paket kokoro-onnx werden auf diesen PC geladen. Die Stimme wird auf diesem PC erzeugt.", download:"Herunterladen", ttsFail:"Vorlesen fehlgeschlagen", ttsInstFail:"Stimme konnte nicht installiert werden", ttsStop:"Stoppen", ttsReading:"Wird vorgelesen", ttsOnV:"An", ttsOffV:"Aus", dictation:"Diktat", sttOn:"Sprachdiktat und Anrufe", sttWhere:"Anbieter", sttLocal:"Dieser PC", sttRemote:"Externer Server", sttModel:"Modell", sttAuto:"Automatisch", sttLang:"Sprache", sttLangAuto:"Erkennen", sttLangUi:"System", sttServer:"Externer Server", sttUrl:"URL", sttRModel:"Modell", sttKey:"Schlüssel (optional)", sttKeySaved:"Schlüssel gespeichert", sttNoServer:"Nicht eingerichtet", sttDlT:"Sprachdiktat", sttDlB:"faster-whisper und das Modell {m} (~{mb} MB) werden auf diesen PC geladen.", sttDlCuda:"Mit einer NVIDIA-Karte kommen die CUDA-Bibliotheken (~1,1 GB) dazu, um sie zu nutzen.", sttInstFail:"Diktat konnte nicht installiert werden", sttRec:"Diktieren", sttStop:"Stoppen und transkribieren", sttCancel:"Abbrechen", sttHoldSend:"Loslassen zum Senden", sttHoldDel:"Loslassen zum Löschen", sttFail:"Transkription fehlgeschlagen", sttMicDenied:"Keine Berechtigung für das Mikrofon.", sttNeedHttps:"Das Mikrofon braucht eine sichere Verbindung (HTTPS).", sttEmpty:"Nicht verstanden", sttConn:"Verbindungsfehler", sttWaitBt:"Warte auf Bluetooth…", sttOnDisk:"heruntergeladen",
       resources:"Ressourcen", skills:"Skills", extensions:"Erweiterungen",
       addSkill:"Neue Skill", editSkill:"Skill bearbeiten",
       deleteSkillQ:"Skill {name} dauerhaft l\u00f6schen?",
@@ -9359,7 +9442,7 @@ const STR = {
       notifUnsupported:"Ce navigateur ne g\u00e8re pas les notifications. Sur iOS, installe d'abord l'app sur l'\u00e9cran d'accueil.",
       movement:"Génération fluide",
       genAnim:"Animation de génération",
-      voice:"Voix", ttsRead:"Lire \u00e0 voix haute", ttsKind:"Type de voix", ttsFemale:"F\u00e9minine", ttsMale:"Masculine", ttsSpeed:"Vitesse", ttsDlT:"T\u00e9l\u00e9charger la voix", ttsDlB:"Le mod\u00e8le vocal Kokoro (~360 Mo) et le paquet kokoro-onnx sont t\u00e9l\u00e9charg\u00e9s sur ce PC. La voix est g\u00e9n\u00e9r\u00e9e sur ce PC.", download:"T\u00e9l\u00e9charger", ttsFail:"Lecture \u00e0 voix haute impossible", ttsInstFail:"Installation de la voix impossible", ttsStop:"Arr\u00eater", ttsReading:"Lecture à voix haute", ttsOnV:"Activ\u00e9e", ttsOffV:"D\u00e9sactiv\u00e9e",
+      voice:"Voix", ttsRead:"Lire \u00e0 voix haute", ttsKind:"Type de voix", ttsFemale:"F\u00e9minine", ttsMale:"Masculine", ttsSpeed:"Vitesse", ttsDlT:"T\u00e9l\u00e9charger la voix", ttsDlB:"Le mod\u00e8le vocal Kokoro (~360 Mo) et le paquet kokoro-onnx sont t\u00e9l\u00e9charg\u00e9s sur ce PC. La voix est g\u00e9n\u00e9r\u00e9e sur ce PC.", download:"T\u00e9l\u00e9charger", ttsFail:"Lecture \u00e0 voix haute impossible", ttsInstFail:"Installation de la voix impossible", ttsStop:"Arr\u00eater", ttsReading:"Lecture à voix haute", ttsOnV:"Activ\u00e9e", ttsOffV:"D\u00e9sactiv\u00e9e", dictation:"Dictée", sttOn:"Dictée vocale et appels", sttWhere:"Fournisseur", sttLocal:"Ce PC", sttRemote:"Serveur externe", sttModel:"Modèle", sttAuto:"Automatique", sttLang:"Langue", sttLangAuto:"Détecter", sttLangUi:"Système", sttServer:"Serveur externe", sttUrl:"URL", sttRModel:"Modèle", sttKey:"Clé (facultative)", sttKeySaved:"Clé enregistrée", sttNoServer:"Non configuré", sttDlT:"Dictée vocale", sttDlB:"faster-whisper et le modèle {m} (~{mb} Mo) sont téléchargés sur ce PC.", sttDlCuda:"Avec une carte NVIDIA, les bibliothèques CUDA (~1,1 Go) sont ajoutées pour l’utiliser.", sttInstFail:"Installation de la dictée impossible", sttRec:"Dicter", sttStop:"Arrêter et transcrire", sttCancel:"Annuler", sttHoldSend:"Relâcher pour envoyer", sttHoldDel:"Relâcher pour effacer", sttFail:"Transcription impossible", sttMicDenied:"Pas d’autorisation pour le micro.", sttNeedHttps:"Le micro nécessite une connexion sécurisée (HTTPS).", sttEmpty:"Pas compris", sttConn:"Erreur de connexion", sttWaitBt:"En attente du Bluetooth…", sttOnDisk:"téléchargé",
       resources:"Ressources", skills:"Skills", extensions:"Extensions",
       addSkill:"Nouvelle skill", editSkill:"Modifier la skill",
       deleteSkillQ:"Supprimer d\u00e9finitivement la skill {name} ?",
@@ -9520,7 +9603,7 @@ const STR = {
       notifUnsupported:"Este navegador n\u00e3o suporta notifica\u00e7\u00f5es. No iOS, instala primeiro a app no ecr\u00e3 inicial.",
       movement:"Geração suave",
       genAnim:"Animação de geração",
-      voice:"Voz", ttsRead:"Ler em voz alta", ttsKind:"Tipo de voz", ttsFemale:"Feminina", ttsMale:"Masculina", ttsSpeed:"Velocidade", ttsDlT:"Transferir a voz", ttsDlB:"O modelo de voz Kokoro (~360 MB) e o pacote kokoro-onnx s\u00e3o transferidos para este PC. A voz \u00e9 gerada neste PC.", download:"Transferir", ttsFail:"N\u00e3o foi poss\u00edvel ler em voz alta", ttsInstFail:"N\u00e3o foi poss\u00edvel instalar a voz", ttsStop:"Parar", ttsReading:"Lendo em voz alta", ttsOnV:"Ativada", ttsOffV:"Desativada",
+      voice:"Voz", ttsRead:"Ler em voz alta", ttsKind:"Tipo de voz", ttsFemale:"Feminina", ttsMale:"Masculina", ttsSpeed:"Velocidade", ttsDlT:"Transferir a voz", ttsDlB:"O modelo de voz Kokoro (~360 MB) e o pacote kokoro-onnx s\u00e3o transferidos para este PC. A voz \u00e9 gerada neste PC.", download:"Transferir", ttsFail:"N\u00e3o foi poss\u00edvel ler em voz alta", ttsInstFail:"N\u00e3o foi poss\u00edvel instalar a voz", ttsStop:"Parar", ttsReading:"Lendo em voz alta", ttsOnV:"Ativada", ttsOffV:"Desativada", dictation:"Ditado", sttOn:"Ditado por voz e chamadas", sttWhere:"Fornecedor", sttLocal:"Este PC", sttRemote:"Servidor externo", sttModel:"Modelo", sttAuto:"Automático", sttLang:"Idioma", sttLangAuto:"Detetar", sttLangUi:"Sistema", sttServer:"Servidor externo", sttUrl:"URL", sttRModel:"Modelo", sttKey:"Chave (opcional)", sttKeySaved:"Chave guardada", sttNoServer:"Por configurar", sttDlT:"Ditado por voz", sttDlB:"O faster-whisper e o modelo {m} (~{mb} MB) são transferidos para este PC.", sttDlCuda:"Com placa NVIDIA, juntam-se as bibliotecas CUDA (~1,1 GB) para a usar.", sttInstFail:"Não foi possível instalar o ditado", sttRec:"Ditar", sttStop:"Parar e transcrever", sttCancel:"Cancelar", sttHoldSend:"Soltar para enviar", sttHoldDel:"Soltar para apagar", sttFail:"Não foi possível transcrever", sttMicDenied:"Sem permissão para usar o microfone.", sttNeedHttps:"O microfone precisa de uma ligação segura (HTTPS).", sttEmpty:"Não se percebeu", sttConn:"Erro de ligação", sttWaitBt:"À espera do Bluetooth…", sttOnDisk:"transferido",
       resources:"Recursos", skills:"Skills", extensions:"Extensões",
       addSkill:"Nova skill", editSkill:"Editar skill",
       deleteSkillQ:"Eliminar a skill {name} de forma permanente?",
@@ -9676,7 +9759,7 @@ const STR = {
       notifUnsupported:"此浏览器不支持通知。在 iOS 上，请先将应用添加到主屏幕。",
       movement:"平滑生成",
       genAnim:"生成动画",
-      voice:"语音", ttsRead:"朗读", ttsKind:"语音类型", ttsFemale:"女声", ttsMale:"男声", ttsSpeed:"语速", ttsDlT:"下载语音", ttsDlB:"将在此电脑上下载 Kokoro 语音模型（约 360 MB）和 kokoro-onnx 包。语音在此电脑上生成。", download:"下载", ttsFail:"无法朗读", ttsInstFail:"语音安装失败", ttsStop:"停止", ttsReading:"正在朗读", ttsOnV:"开", ttsOffV:"关",
+      voice:"语音", ttsRead:"朗读", ttsKind:"语音类型", ttsFemale:"女声", ttsMale:"男声", ttsSpeed:"语速", ttsDlT:"下载语音", ttsDlB:"将在此电脑上下载 Kokoro 语音模型（约 360 MB）和 kokoro-onnx 包。语音在此电脑上生成。", download:"下载", ttsFail:"无法朗读", ttsInstFail:"语音安装失败", ttsStop:"停止", ttsReading:"正在朗读", ttsOnV:"开", ttsOffV:"关", dictation:"听写", sttOn:"语音听写与通话", sttWhere:"提供方", sttLocal:"此电脑", sttRemote:"外部服务器", sttModel:"模型", sttAuto:"自动", sttLang:"语言", sttLangAuto:"自动检测", sttLangUi:"系统", sttServer:"外部服务器", sttUrl:"URL", sttRModel:"模型", sttKey:"密钥（可选）", sttKeySaved:"密钥已保存", sttNoServer:"未设置", sttDlT:"语音听写", sttDlB:"将在此电脑上下载 faster-whisper 和 {m} 模型（约 {mb} MB）。", sttDlCuda:"如有 NVIDIA 显卡，会额外下载 CUDA 库（约 1.1 GB）以使用它。", sttInstFail:"听写安装失败", sttRec:"听写", sttStop:"停止并转写", sttCancel:"取消", sttHoldSend:"松开发送", sttHoldDel:"松开删除", sttFail:"无法转写", sttMicDenied:"没有使用麦克风的权限。", sttNeedHttps:"麦克风需要安全连接（HTTPS）。", sttEmpty:"未能识别", sttConn:"连接错误", sttWaitBt:"正在等待蓝牙…", sttOnDisk:"已下载",
       resources:"资源", skills:"技能", extensions:"扩展",
       addSkill:"新建技能", editSkill:"编辑技能",
       deleteSkillQ:"永久删除技能 {name}？",
@@ -10831,6 +10914,584 @@ function ttsSync(){
   }
   if(sw && !busy && !ttsWant)
     sw.setAttribute("aria-checked", String(ttsOn && !!s.ready));
+}
+/* ---------- dictado ----------
+   El micro pasa por un AudioWorklet, se baja a PCM 16 kHz y va al puente en
+   trozos mientras se habla (/api/stt/live). El puente devuelve el texto en
+   vivo, que se pinta tenue al final del compositor; al parar, la pasada
+   final lo deja solido. Toque: graba (X cancela, cuadrado para y deja el
+   texto, enviar para y envia). Mantener: suelta para enviar; arrastrar
+   hasta la X y soltar borra. Encendido e idioma son de cada aparato; motor
+   y modelo, del PC. */
+let sttOn = ttsGet("pi.stt", "0") === "1";
+let sttLang = ttsGet("pi.sttLang", "auto") === "ui" ? "ui" : "auto";
+let sttWant = false;
+const STT_MAX = 300;                     // s: corta solo a los 5 min
+const STT_RATE = 16000;
+const STT_COL = 960;                     // muestras por columna de la onda (60 ms)
+const STT_HOLD = 350;                    // ms de pulsacion para el modo mantener
+const STT_MIN = 500;                     // ms: menos es un toque sin querer, sin aviso
+let sttVoiceNext = false;                // el envio que sigue sale del dictado tal cual
+const STT_REPO = "https://github.com/SYSTRAN/faster-whisper";
+const STT_NAMES = {tiny:"Tiny", base:"Base", small:"Small", medium:"Medium",
+                   turbo:"Large v3 Turbo"};
+const stt = {state:null, gen:0, stream:null, ac:null, node:null, sid:"",
+             sr:48000, ph:0, acc:0, cnt:0, pend:[], sent:0, busy:false,
+             cols:[], colAcc:0, colN:0, colT:0, t0:0, timer:0, raf:0,
+             live:null, hold:false, over:false, press:null, then:null};
+const sttS = () => state.stt || {};
+const sttBusy = () => { const p = sttS().phase;
+  return !!p && p !== "done" && p !== "error"; };
+const sttUsable = () => { const s = sttS();
+  return s.engine === "remote" ? !!s.url : !!s.ready; };
+function sttSync(){
+  const s = sttS();
+  if(sttWant && s.phase === "error"){
+    sttWant = false;
+    note(T("sttInstFail") + (s.error ? ": " + s.error : ""));
+  }
+  if(sttWant && s.ready && !sttBusy()){
+    sttWant = false; sttOn = true; ttsPref("pi.stt", "1");
+  }
+  $("#field").classList.toggle("stt", sttOn && sttUsable());
+  if(sheetPage === "voice"){
+    const card = $("#sheetBody .sttcard");
+    if(card){
+      const bar = card.querySelector(".ttsbar"), sw = card.querySelector(".sw");
+      bar.hidden = !sttBusy();
+      bar.firstChild.style.width = (s.total ? 100 * s.done / s.total : 0) + "%";
+      if(!sttBusy() && !sttWant)
+        sw.setAttribute("aria-checked", String(sttOn));
+    }
+  }
+}
+const sttModelLabel = m => STT_NAMES[m] || m || "";
+// descargar lo que falte del motor local (paquete, CUDA si hay NVIDIA, modelo)
+function sttAskInstall(model, done){
+  const s = sttS(), m = model === "auto" || !model ? s.resolved : model;
+  const mb = (s.models || {})[m] || 0;
+  const body = T("sttDlB").replace("{m}", sttModelLabel(m)).replace("{mb}", mb)
+    + (s.gpu ? " " + T("sttDlCuda") : "");
+  // el motor enlaza a su repo: que se vea que se instala
+  const link = `<a href="${STT_REPO}" target="_blank" rel="noopener noreferrer">faster-whisper</a>`;
+  openModal(T("sttDlT"), "<p>" + esc(body).replace("faster-whisper", link) + "</p>", () => {
+    sttWant = true;
+    if(done) done();
+    send({type:"stt_install"});
+  }, {ok: T("download"), plain: true});
+}
+function sttMicIdle(){
+  const mb = $("#micBtn");
+  mb.innerHTML = ico("mic");
+  mb.setAttribute("aria-label", T("sttRec")); mb.dataset.tip = T("sttRec");
+}
+function sttUrl(extra){
+  return "/api/stt/live?token=" + encodeURIComponent(TOKEN) + "&sid=" + stt.sid
+    + "&lang=" + (sttLang === "ui" ? lang() : "") + extra;
+}
+// el texto en vivo: un span tenue al final de lo escrito
+function sttLiveSpan(){
+  if(stt.live && stt.live.isConnected) return stt.live;
+  if(box.childNodes.length === 1 && box.firstChild.nodeName === "BR")
+    box.innerHTML = "";
+  stt.live = document.createElement("span");
+  stt.live.className = "sttlive";
+  box.appendChild(stt.live);
+  return stt.live;
+}
+function sttShow(d){
+  const t = [d.text, d.tent].filter(Boolean).join(" ").trim();
+  const sp = sttLiveSpan();
+  const old = sp.textContent;
+  const cur = box.value.slice(0, Math.max(0, box.value.length - old.length));
+  const s = t ? (cur && !/\s$/.test(cur) ? " " : "") + t : "";
+  // una letra por span: lo comun se queda, lo nuevo entra en cascada
+  let p = 0;
+  while(p < old.length && p < s.length && old[p] === s[p]) p++;
+  const kids = sp.childNodes;
+  while(kids.length > p) sp.lastChild.remove();
+  const n = s.length - p, step = n ? Math.min(18, 450 / n) : 0;
+  for(let i = 0; i < n; i++){
+    const c = document.createElement("span");
+    c.className = "sn"; c.textContent = s[p + i];
+    c.style.animationDelay = Math.round(i * step) + "ms";
+    sp.appendChild(c);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+function sttDropSpan(){
+  if(stt.live) stt.live.remove();
+  stt.live = null;
+}
+// Float32 del contexto -> Int16 a 16 kHz (media por tramo: filtro basto pero
+// suficiente para voz) y columnas de nivel para la onda
+function sttFeed(x){
+  if(stt.state !== "rec") return;
+  // el Bluetooth (y algun micro) da ceros exactos hasta que el enlace esta listo
+  if(stt.warm && x.some(v => v !== 0)){
+    stt.warm = false; clearTimeout(stt.warmT);
+    if(stt.warmShow) sttHoldPaint();
+  }
+  const r = stt.sr / STT_RATE, out = new Int16Array(Math.ceil(x.length / r) + 2);
+  let k = 0;
+  for(let i = 0; i < x.length; i++){
+    stt.acc += x[i]; stt.cnt++; stt.ph += 1;
+    if(stt.ph >= r){
+      stt.ph -= r;
+      const v = Math.max(-1, Math.min(1, stt.acc / stt.cnt));
+      out[k++] = v * 32767;
+      stt.colAcc += v * v; stt.colN++;
+      if(stt.colN === STT_COL){
+        stt.cols.push(Math.sqrt(stt.colAcc / STT_COL));
+        if(stt.cols.length > 400) stt.cols.splice(0, 100);
+        stt.colAcc = 0; stt.colN = 0; stt.colT = performance.now();
+      }
+      stt.acc = 0; stt.cnt = 0;
+    }
+  }
+  if(k) stt.pend.push(out.slice(0, k));
+}
+function sttTake(){
+  const n = stt.pend.reduce((a, b) => a + b.length, 0);
+  const all = new Int16Array(n);
+  let o = 0;
+  for(const p of stt.pend){ all.set(p, o); o += p.length; }
+  stt.pend = [];
+  return all;
+}
+// un trozo a la vez: lo que llegue mientras tanto va en el siguiente
+function sttPump(){
+  if(stt.state !== "rec" || stt.busy || !stt.pend.length) return;
+  const gen = stt.gen, chunk = sttTake();
+  stt.busy = true;
+  fetch(sttUrl("&off=" + stt.sent), {method:"POST",
+        headers:{"Content-Type":"application/octet-stream"}, body: chunk.buffer})
+    .then(r => r.json().catch(() => ({})).then(d => ({ok: r.ok, d})))
+    .then(({ok, d}) => {
+      if(gen !== stt.gen) return;
+      stt.busy = false;
+      if(!ok){
+        if(d.error) console.warn("stt:", d.error);
+        sttCancel(); return sttFlash(d.error ? "sttFail" : "sttConn");
+      }
+      stt.sent += chunk.byteLength;
+      if(stt.state === "rec") sttShow(d);
+      if(d.full) sttStop(false);
+    })
+    .catch(() => { if(gen === stt.gen){ sttCancel(); sttFlash("sttConn"); } });
+}
+// aviso en el sitio de la onda: entra fundido, se queda 2 s y se va
+function sttFlash(key){
+  const bar = $("#recBar");
+  clearTimeout(stt.flashT);
+  bar.hidden = false; bar.classList.add("flash");
+  bar.innerHTML = `<span class="sttmsg">${esc(T(key))}</span>`;
+  $("#field").classList.add("sttmsg");
+  const m = bar.firstChild;
+  requestAnimationFrame(() => requestAnimationFrame(() => m.classList.add("on")));
+  stt.flashT = setTimeout(() => {
+    m.classList.remove("on");
+    stt.flashT = setTimeout(sttFlashEnd, 260);
+  }, 2000);
+}
+function sttFlashEnd(){
+  clearTimeout(stt.flashT); stt.flashT = 0;
+  $("#field").classList.remove("sttmsg");
+  const bar = $("#recBar");
+  bar.classList.remove("flash");
+  if(!stt.state){ bar.hidden = true; bar.innerHTML = ""; }
+}
+// onda: una columna cada 60 ms entrando por la derecha; silencio = punto
+function sttWave(){
+  if(stt.state !== "rec") return;
+  const cv = $("#recBar canvas");
+  if(cv){
+    const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    if(cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)){
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    }
+    const g = cv.getContext("2d"), cs = getComputedStyle(cv);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const P = 6, bw = 3, mid = h / 2;
+    const slide = Math.min(1, (performance.now() - stt.colT) / 60) * P;
+    const n = Math.ceil(w / P) + 1;
+    for(let i = 0; i < n; i++){
+      const lv = stt.cols[stt.cols.length - 1 - i];
+      const x = w - bw - i * P + P - slide;
+      if(x < -bw) break;
+      const db = lv ? 20 * Math.log10(lv + 1e-6) : -99;
+      const v = Math.max(0, Math.min(1, (db + 52) / 38));
+      if(v < .08){
+        g.fillStyle = cs.getPropertyValue("--dim");
+        g.fillRect(x + .5, mid - 1, 2, 2);
+      } else {
+        const bh = Math.max(4, v * h);
+        g.fillStyle = cs.getPropertyValue("--ink");
+        g.beginPath();
+        g.roundRect ? g.roundRect(x, mid - bh / 2, bw, bh, 1.5)
+                    : g.rect(x, mid - bh / 2, bw, bh);
+        g.fill();
+      }
+    }
+  }
+  stt.raf = requestAnimationFrame(sttWave);
+}
+function sttBar(){
+  sttFlashEnd();
+  const bar = $("#recBar");
+  bar.hidden = false;
+  bar.innerHTML = `<span class="hlbl"></span><canvas></canvas>`;
+  sttHoldPaint();
+}
+function sttHoldPaint(){
+  const f = $("#field"), l = $("#recBar .hlbl");
+  f.classList.toggle("hold", stt.hold);
+  f.classList.toggle("over", stt.hold && stt.over);
+  const bt = !!(stt.warm && stt.warmShow && stt.bt);
+  if(l) l.textContent = bt ? T("sttWaitBt")
+    : stt.hold ? T(stt.over ? "sttHoldDel" : "sttHoldSend") : "";
+  f.classList.toggle("sttwarm", bt);
+}
+function sttEndCapture(){
+  clearInterval(stt.timer); cancelAnimationFrame(stt.raf);
+  clearTimeout(stt.warmT); clearTimeout(stt.initT);
+  stt.warm = false; stt.warmShow = false;
+  $("#field").classList.remove("sttwarm");
+  if(stt.node) try { stt.node.port.onmessage = null; stt.node.disconnect(); } catch(e){}
+  if(stt.src) try { stt.src.disconnect(); } catch(e){}
+  if(stt.stream) stt.stream.getTracks().forEach(t => t.stop());
+  // el contexto se queda (dormido) para la siguiente: arrancar es mas rapido
+  if(stt.ac) try { stt.ac.suspend(); } catch(e){}
+  stt.stream = null; stt.ac = null; stt.node = null; stt.src = null;
+}
+// contexto de audio y worklet, una vez por pagina: lo que se dice antes de que
+// el micro este listo se pierde, asi que al tocar solo queda pedir el micro
+let sttCtx = null;
+function sttContext(AC){
+  if(sttCtx && sttCtx.ac.state !== "closed") return sttCtx;
+  const ac = new AC();
+  const ready = ac.audioWorklet.addModule("/stt-worklet.js");
+  sttCtx = {ac, ready};
+  ready.catch(() => { if(sttCtx && sttCtx.ac === ac) sttCtx = null;
+                      try { ac.close(); } catch(e){} });
+  return sttCtx;
+}
+function sttReset(){
+  sttEndCapture();
+  Object.assign(stt, {state:null, pend:[], sent:0, busy:false, cols:[],
+                      hold:false, over:false, press:null, then:null});
+  const f = $("#field");
+  f.classList.remove("rec", "sttwait", "hold", "over");
+  $("#send").classList.remove("sttwait");
+  $("#recBar").hidden = true; $("#recBar").innerHTML = "";
+  $("#slashBtn").innerHTML = ico("add");
+  $("#slashBtn").setAttribute("aria-label", "add");
+  sttMicIdle();
+}
+function sttStart(){
+  if(stt.state) return;
+  const md = navigator.mediaDevices;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if(!window.isSecureContext || !md || !md.getUserMedia || !AC || !window.AudioWorkletNode){
+    modal(T("dictation"), "<p>" + esc(T("sttNeedHttps")) + "</p>");
+    return;
+  }
+  if(sttS().engine !== "remote") send({type:"stt_warm"});
+  const gen = ++stt.gen;
+  // compositor vacio al empezar: si se envia sin tocar, es un mensaje de voz
+  const blank = !box.value.trim() && !pendingImages.length && !pendingFiles.length;
+  stt.state = "init";
+  let ctx;
+  try { ctx = sttContext(AC); } catch(e){ stt.state = null; return note(T("sttFail")); }
+  const ac = ctx.ac;
+  try { ac.resume(); } catch(e){}                 // dentro del gesto (iOS)
+  clearTimeout(stt.initT);
+  stt.initT = setTimeout(() => {                  // abrir el micro tarda: que se vea
+    if(gen === stt.gen && stt.state === "init")
+      $("#micBtn").innerHTML = `<span class="sspin"></span>`;
+  }, 250);
+  // micro y worklet a la vez, no uno tras otro
+  Promise.all([md.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true,
+                                       autoGainControl:true, channelCount:1}}),
+               ctx.ready])
+    .then(([stream]) => {
+      clearTimeout(stt.initT);
+      if(gen !== stt.gen){ stream.getTracks().forEach(t => t.stop()); return; }
+      const node = new AudioWorkletNode(ac, "pi-tap");
+      const tr = stream.getAudioTracks()[0];
+      stt.bt = /bluetooth|headset|hands-?free|buds|airpods|\bsco\b|\bbt\b/i.test(tr && tr.label || "");
+      stt.warm = true; stt.warmShow = false;
+      clearTimeout(stt.warmT);
+      stt.warmT = setTimeout(() => {
+        if(gen === stt.gen && stt.warm){ stt.warmShow = true; sttHoldPaint(); }
+      }, 250);
+      node.port.onmessage = e => sttFeed(e.data);
+      const src = ac.createMediaStreamSource(stream);
+      src.connect(node);
+      try { ac.resume(); } catch(e){}
+      Object.assign(stt, {state:"rec", stream, ac, node, src, sr: ac.sampleRate,
+                          ph:0, acc:0, cnt:0, pend:[], sent:0, busy:false,
+                          cols:[], colAcc:0, colN:0, colT:performance.now(),
+                          t0: performance.now(), blank,
+                          sid: Array.from(crypto.getRandomValues(new Uint8Array(12)),
+                                          b => (b % 36).toString(36)).join("")});
+      const f = $("#field");
+      f.classList.add("rec");
+      box.blur();
+      sttLiveSpan();
+      const sb = $("#slashBtn");
+      sb.innerHTML = ico("close"); sb.setAttribute("aria-label", T("sttCancel"));
+      const mb = $("#micBtn");
+      mb.innerHTML = ico("stopsq");
+      mb.setAttribute("aria-label", T("sttStop")); mb.dataset.tip = T("sttStop");
+      // mantener: se decide al llegar a STT_HOLD con el dedo aun abajo
+      if(stt.press && performance.now() - stt.press.t >= STT_HOLD) stt.hold = true;
+      sttBar();
+      stt.timer = setInterval(() => {
+        sttPump();
+        if(performance.now() - stt.t0 > STT_MAX * 1000) sttStop(false);
+      }, 300);
+      sttWave();
+    })
+    .catch(e => {
+      clearTimeout(stt.initT);
+      if(gen !== stt.gen) return;
+      stt.state = null; stt.press = null; sttMicIdle();
+      note(T(e && (e.name === "NotAllowedError" || e.name === "SecurityError")
+             ? "sttMicDenied" : "sttFail"));
+    });
+}
+// para y transcribe lo que quede; then = "send" envia al acabar
+function sttStop(send_){
+  if(stt.state !== "rec") return;
+  if(performance.now() - stt.t0 < STT_MIN) return sttCancel();   // sin querer
+  const gen = stt.gen, voice = send_ && stt.blank;
+  sttEndCapture();
+  stt.state = "wait";
+  const f = $("#field");
+  f.classList.remove("rec", "hold", "over"); f.classList.add("sttwait");
+  $("#send").classList.add("sttwait");
+  $("#recBar").hidden = true; $("#recBar").innerHTML = "";
+  $("#slashBtn").innerHTML = ico("add");
+  $("#micBtn").innerHTML = `<span class="sspin"></span>`;
+  const fin = () => {
+    if(gen !== stt.gen) return;
+    if(stt.busy) return setTimeout(fin, 60);       // espera al trozo en vuelo
+    const chunk = sttTake();
+    fetch(sttUrl("&off=" + stt.sent + "&end=1"), {method:"POST",
+          headers:{"Content-Type":"application/octet-stream"}, body: chunk.buffer})
+      .then(r => r.json().catch(() => ({})).then(d => ({ok: r.ok, d})))
+      .then(({ok, d}) => {
+        if(gen !== stt.gen) return;
+        sttDropSpan();
+        const t = (d.text || "").trim();
+        sttReset();
+        if(!ok){
+          if(d.error) console.warn("stt:", d.error);
+          return sttFlash(d.error ? "sttFail" : "sttConn");
+        }
+        if(!t) return sttFlash("sttEmpty");
+        sttInsert(t);
+        if(send_){ sttVoiceNext = voice; submit(); sttVoiceNext = false; }
+      })
+      .catch(() => {
+        if(gen === stt.gen){ sttDropSpan(); sttReset(); sttFlash("sttConn"); }
+      });
+  };
+  fin();
+}
+function sttCancel(){
+  if(!stt.state) return;
+  const had = stt.state === "rec" || stt.state === "wait";
+  ++stt.gen;
+  if(had && stt.sid)
+    fetch(sttUrl("&end=cancel"), {method:"POST"}).catch(() => {});
+  sttDropSpan();
+  sttReset();
+}
+// al final de lo escrito, separado por un espacio; los chips se respetan
+function sttInsert(text){
+  const cur = box.value;
+  if(cur && !/\s$/.test(cur)) text = " " + text;
+  if(box.childNodes.length === 1 && box.firstChild.nodeName === "BR")
+    box.innerHTML = "";
+  box.appendChild(document.createTextNode(text));
+  box.classList.remove("ce-blank");
+  slashToggle();
+  if(matchMedia("(hover:hover)").matches){
+    box.focus();
+    const r = document.createRange(); r.selectNodeContents(box); r.collapse(false);
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  }
+}
+function sttOverX(x){
+  const r = $("#slashBtn").getBoundingClientRect();
+  return x <= r.right + 14;
+}
+function wireMic(){
+  sttMicIdle();
+  const mb = $("#micBtn");
+  mb.oncontextmenu = e => e.preventDefault();
+  // toque o mantener: se graba al bajar el dedo (no se pierde el arranque)
+  mb.addEventListener("pointerdown", e => {
+    if(e.button !== 0) return;
+    e.preventDefault();
+    if(stt.state === "rec"){ stt.press = {id: e.pointerId, stop: true}; return; }
+    if(stt.state) return;
+    stt.press = {id: e.pointerId, t: performance.now()};
+    sttStart();
+    setTimeout(() => {
+      if(stt.press && stt.press.t && stt.state === "rec" && !stt.hold){
+        stt.hold = true; sttHoldPaint();
+      }
+    }, STT_HOLD);
+  });
+  window.addEventListener("pointermove", e => {
+    if(!stt.hold || !stt.press || e.pointerId !== stt.press.id) return;
+    const o = sttOverX(e.clientX);
+    if(o !== stt.over){ stt.over = o; sttHoldPaint(); }
+  });
+  const up = e => {
+    const p = stt.press;
+    if(!p || e.pointerId !== p.id) return;
+    stt.press = null;
+    if(p.stop){ if(e.type === "pointerup") sttStop(false); return; }
+    if(!stt.hold) return;                       // toque: sigue grabando
+    if(stt.over || e.type === "pointercancel") sttCancel();
+    else sttStop(true);
+  };
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+  // teclado (Enter/Espacio sobre el boton): alterna
+  mb.onclick = e => {
+    e.preventDefault();
+    if(e.detail !== 0) return;
+    if(stt.state === "rec") sttStop(false);
+    else if(!stt.state) sttStart();
+  };
+  // con la app en segundo plano el navegador corta el micro: se queda lo
+  // que haya
+  document.addEventListener("visibilitychange", () => {
+    if(document.hidden && stt.state === "rec") sttStop(false);
+  });
+  document.addEventListener("keydown", e => {
+    if(e.key === "Escape" && stt.state === "rec"){ e.preventDefault(); sttCancel(); }
+  });
+}
+function paintSttVoice(body, head){
+  const s = sttS();
+  head("dictation");
+  const card = document.createElement("div");
+  card.className = "fcard sttcard";
+  card.innerHTML = `<div class="frow"><div class="ftext">`
+    + `<div class="flbl">${esc(T("sttOn"))}</div></div>`
+    + `<button class="sw" role="switch" aria-label="${esc(T("sttOn"))}"`
+    + ` aria-checked="${sttOn}"><span class="knob"></span></button></div>`
+    + `<div class="ttsbar" hidden><i></i></div>`;
+  const sw = card.querySelector(".sw");
+  sw.onclick = () => {
+    if(sttBusy()) return;
+    if(sw.getAttribute("aria-checked") === "true"){
+      sw.setAttribute("aria-checked", "false");
+      sttOn = false; ttsPref("pi.stt", "0");
+      if(stt.state === "rec") sttStop(false);
+      sttSync(); return;
+    }
+    if(sttS().engine !== "remote" && !sttS().ready){
+      sttAskInstall(sttS().model, () => sw.setAttribute("aria-checked", "true"));
+      return;
+    }
+    sw.setAttribute("aria-checked", "true");
+    sttOn = true; ttsPref("pi.stt", "1"); sttSync();
+    if(sttS().engine === "remote" && !sttS().url) goPage("sttServer");
+  };
+  body.appendChild(card);
+  const local = s.engine !== "remote";
+  body.appendChild(pickBtn({label: T("sttWhere"),
+    val: "| " + T(local ? "sttLocal" : "sttRemote"), chevron: true,
+    run: () => goPage("sttWhere")}));
+  if(local){
+    const m = s.model === "auto" || !s.model
+      ? T("sttAuto") + " · " + sttModelLabel(s.resolved) : sttModelLabel(s.model);
+    body.appendChild(pickBtn({label: T("sttModel"), val: "| " + m, chevron: true,
+      run: () => goPage("sttModel")}));
+  } else {
+    let host = "";
+    try { host = s.url ? new URL(s.url).host : ""; } catch(e){ host = s.url; }
+    body.appendChild(pickBtn({label: T("sttServer"),
+      val: "| " + (host || T("sttNoServer")), chevron: true,
+      run: () => goPage("sttServer")}));
+  }
+  body.appendChild(pickBtn({label: T("sttLang"),
+    val: "| " + T(sttLang === "ui" ? "sttLangUi" : "sttLangAuto"), chevron: true,
+    run: () => goPage("sttLang")}));
+}
+function paintSttPage(page, body){
+  const s = sttS();
+  if(page === "sttWhere"){
+    $("#sheetTitle").textContent = T("sttWhere");
+    [["local", "sttLocal"], ["remote", "sttRemote"]].forEach(([v, k]) =>
+      body.appendChild(ttsRow("swhere", T(k), (s.engine || "local") === v, () => {
+        send({type:"stt_set", engine: v});
+        if(v === "remote" && !s.url) setTimeout(() => goPage("sttServer"), 150);
+        else if(v === "local" && sttOn && !s.ready) sttAskInstall(s.model);
+      })));
+    return;
+  }
+  if(page === "sttModel"){
+    $("#sheetTitle").textContent = T("sttModel");
+    const have = s.downloaded || [], cur = s.model || "auto";
+    const row = (v, label, hint) => {
+      const b = ttsRow("smodel", label, cur === v, () => {
+        send({type:"stt_set", model: v});
+        const target = v === "auto" ? s.resolved : v;
+        if(sttOn && !have.includes(target)) sttAskInstall(target);
+      });
+      if(hint) b.querySelector(".txt").insertAdjacentHTML("beforeend",
+        mqSpan("small", hint));
+      body.appendChild(b);
+    };
+    const mbOf = m => ((s.models || {})[m] || 0) + " MB"
+      + (have.includes(m) ? " · " + T("sttOnDisk") : "");
+    row("auto", T("sttAuto") + " · " + sttModelLabel(s.resolved),
+        s.gpu ? "GPU · " + s.gpu : "CPU");
+    Object.keys(s.models || {}).forEach(m => row(m, sttModelLabel(m), mbOf(m)));
+    return;
+  }
+  if(page === "sttLang"){
+    $("#sheetTitle").textContent = T("sttLang");
+    [["auto", "sttLangAuto"], ["ui", "sttLangUi"]].forEach(([v, k]) =>
+      body.appendChild(ttsRow("slang", T(k), sttLang === v, () => {
+        sttLang = v; ttsPref("pi.sttLang", v); })));
+    return;
+  }
+  // servidor propio: URL, modelo y clave; la clave nunca vuelve al cliente
+  $("#sheetTitle").textContent = T("sttServer");
+  const d = {url: s.url || "", rmodel: s.rmodel || "", key: ""};
+  const okb = $("#sheetOk");
+  const dirty = () => d.url.trim() !== (s.url || "")
+    || d.rmodel.trim() !== (s.rmodel || "") || !!d.key.trim();
+  const fld = (k, lbl, type, ph) => {
+    const f = document.createElement("div");
+    f.className = "mfield phx sttf-" + k;
+    const inp = document.createElement("input");
+    inp.type = type; inp.placeholder = ph || " "; inp.value = d[k];
+    inp.autocapitalize = "off"; inp.spellcheck = false;
+    inp.autocomplete = type === "password" ? "new-password" : "off";
+    inp.addEventListener("input", () => { d[k] = inp.value; okb.hidden = !dirty(); });
+    const l = document.createElement("label");
+    l.textContent = T(lbl);
+    f.append(inp, l); body.appendChild(f);
+  };
+  fld("url", "sttUrl", "url", "http://host:8000/v1");
+  fld("rmodel", "sttRModel", "text", "whisper-1");
+  fld("key", "sttKey", "password", s.hasKey ? T("sttKeySaved") : " ");
+  okb.onclick = () => {
+    send({type:"stt_set", url: d.url.trim(), rmodel: d.rmodel.trim(),
+          key: d.key.trim()});
+    okb.hidden = true; goBack();
+  };
 }
 function ttsPaint(){
   feed.querySelectorAll(".mact.play").forEach(b => {
@@ -12666,7 +13327,14 @@ function paintSheet(page){
     TTS_SPEEDS.forEach(x =>
       body.appendChild(ttsRow("tspeed", x + "×", ttsSpeed === x, () => {
         ttsSpeed = x; ttsPref("pi.ttsSpeed", String(x)); })));
+    paintSttVoice(body, head);
     ttsSync();
+    sttSync();
+    return;
+  }
+  if(page === "sttWhere" || page === "sttModel" || page === "sttLang"
+     || page === "sttServer"){
+    paintSttPage(page, body);
     return;
   }
   if(page === "genanim"){
@@ -15802,6 +16470,7 @@ feed.addEventListener("click", e => {
 });
 
 applyLang();
+wireMic();
 // recarga sin telon: hasta el snapshot, el breathe de carga; sin el, se
 // veia "sin proyecto" un instante y luego lo que se estaba haciendo
 if(document.documentElement.classList.contains("booted") && !PAIRCODE)

@@ -32,6 +32,9 @@ LOG_PATH = Path(tempfile.gettempdir()) / ("pi_bridge_%d.log" % PID)
 STATE_PATH = Path(tempfile.gettempdir()) / ("pi_state_%d.json" % PID)
 SCHED_PATH = Path(tempfile.gettempdir()) / ("pi_sched_%d.json" % PID)
 TASKS_PATH = Path(tempfile.gettempdir()) / ("pi_tasks_%d" % PID)
+# dictado: nunca los modelos del usuario (cambiarian lo que se ve)
+STT_PATH = Path(tempfile.gettempdir()) / ("pi_stt_%d" % PID)
+VOICEMSG_PATH = Path(tempfile.gettempdir()) / ("pi_voicemsg_%d.json" % PID)
 # las subidas (+ > Archivos, y el original de cada imagen) nunca a la
 # carpeta real de ~/.pi/agent; un probe puede fijar la suya antes
 UPLOAD_PATH = Path(os.environ.get("PI_UPLOAD_DIR")
@@ -91,7 +94,8 @@ def bridge_env(state=None, extra=None):
                # health_probe lo enciende contra un endpoint propio
                PI_HEALTH_EVERY="0",
                # tareas programadas: nunca el fichero real ni su carpeta
-               PI_SCHED_FILE=str(SCHED_PATH), PI_TASK_DIR=str(TASKS_PATH))
+               PI_SCHED_FILE=str(SCHED_PATH), PI_TASK_DIR=str(TASKS_PATH),
+               PI_STT_DIR=str(STT_PATH), PI_VOICE_MSGS=str(VOICEMSG_PATH))
     if extra:
         env.update(extra)
     return env
